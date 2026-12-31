@@ -1,12 +1,12 @@
 # DexMaster
 
-A phone-first PvP team lab and collection manager for Pokémon GO. No account, no server: your box stays in your browser. If you turn on AI answers, your questions and the Pokémon they look up go to Anthropic.
+A phone-first PvP team lab and collection manager for Pokémon GO. No account, no server: your box stays in your browser. If you turn on AI answers, your questions, the coach's notes and the Pokémon they look up go to Anthropic or Google, whichever you pick.
 
 - **Home**: your own trainer screenshot as the start screen, with this week's leagues, a team, raids and events
 - **Battle**: what's live this week, meta teams to try, teams from your own box, starred teams with win/loss records
 - **Meta**: rankings for every live and upcoming format
 - **Add**: scan appraisal screenshots or a screen recording, check IVs, import Poké Genie once
-- **Ask**: questions about the game, answered from the app's own data and your box. Add your own Claude API key for full answers with web search, or pass the question to the Claude app
+- **Ask**: Dex, a coach that knows the game, your box and what you've told it. Runs on your own Claude API key (cheapest model by default) or Google's free tier. Without a key it answers from the app's own data
 - **Box**: every Pokémon valued for every league, safe transfer searches, what to build next
 - **Tools**: battle simulator, raids and counters, events, Rocket lineups, search strings, battle log, backup
 

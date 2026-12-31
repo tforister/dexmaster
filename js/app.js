@@ -17,7 +17,7 @@ store.onfull = () => toast('This browser is out of storage. Export a backup from
 init().then(() => {
   addEventListener('hashchange', route); route();
   // Save this week's and next week's formats for offline use, one at a time, once the first screen is up.
-  setTimeout(async () => { const { cur, next } = rotationsNow(), f = new Set([cur, next[0]].filter(Boolean).flatMap(r => r.formats).filter(x => DB.formats.has(x))); for (const x of [...[...f].map(i => `formats/${i}.json`), 'raids.json', 'events.json', 'rocket.json', 'guide.json', 'guide-notes.json']) await load(x).catch(() => { }); }, 5000);
+  setTimeout(async () => { const { cur, next } = rotationsNow(), f = new Set([cur, next[0]].filter(Boolean).flatMap(r => r.formats).filter(x => DB.formats.has(x))); for (const x of [...[...f].map(i => `formats/${i}.json`), 'raids.json', 'events.json', 'rocket.json', 'guide.json', 'guide-notes.json', 'field.json']) await load(x).catch(() => { }); }, 5000);
 }).catch(fail);
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   navigator.serviceWorker.register('sw.js').then(r => {

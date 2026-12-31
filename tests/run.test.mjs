@@ -69,6 +69,34 @@ test('Ask answers the Necrozma question from the app’s own data', async () => 
     assert.match(t, /Any moveset works/); assert.match(t, /Trade Necrozma before you fuse it/); assert.match(t, /More than 30 days ago/); assert.match(t, /10\/11\/13/); assert.equal((await Q.facts('Which team should I run in Great League?', box, B.evaluate(box)))[0].rows.length, 4); assert.equal((await Q.facts('when is the next event', box, null))[0]?.t ?? 'Events', 'Events'); const h = await A.handoff(NEC, { box, ev: B.evaluate(box), settings: { maxLv: 50 } }, c); assert.ok(h.startsWith(NEC) && A.claudeLink(h).length < 14000);
   } finally { globalThis.fetch = f; }
 });
+test('Ask loads the obvious lookups before asking, so one call is enough', async () => {
+  const f = globalThis.fetch, sent = []; globalThis.fetch = async (u, o) => { if (!String(u).startsWith('https://api')) return local(u); sent.push(JSON.parse(o.body)); return sse(msg('end_turn', { output_tokens: 300 }, blk(0, { type: 'text', text: '' }, { type: 'text_delta', text: 'No special move, Sam!\n\n[[remember: Wants a shiny Necrozma]]\n[[forget: 1]]' }))); };
+  try {
+    const box = [mon('n', 'necrozma', [10, 11, 13], 20)], mem = [{ id: 'a', t: 'Old goal' }, { id: 'b', t: 'Name: Sam' }], ctx = { box, ev: B.evaluate(box), settings: { maxLv: 50 }, mem }, seen = [], r = await A.ask({ q: NEC, ctx, ai: { by: 'claude', key: 'k', model: 'claude-haiku-5-5' }, on: { text: x => seen.push(x.a) } });
+    assert.equal(sent.length, 1); assert.equal(sent[0].model, 'claude-haiku-5-5'); assert.match(sent[0].messages[0].content, /10\/11\/13/); assert.match(sent[0].messages[0].content, /"move_needed_first":"none"/); assert.match(sent[0].system[1].text, /1\. Old goal\n2\. Name: Sam/); assert.ok(!sent[0].system[0].text.includes('Sam'));
+    assert.equal(r.a, 'No special move, Sam!'); assert.ok(seen.every(x => !x.includes('[['))); assert.deepEqual(r.add.map(x => x.t), ['Wants a shiny Necrozma']); assert.deepEqual(A.applyNotes(mem, r).map(x => x.t), ['Name: Sam', 'Wants a shiny Necrozma']); assert.ok(r.usd < .0015, String(r.usd));
+    sent.length = 0; const d = await A.ask({ q: 'hi', deep: true, ctx, ai: { by: 'claude', key: 'k', model: 'claude-haiku-5-5' } }); assert.equal(d.model, 'claude-sonnet-5-6'); assert.equal(sent[0].tools.at(-1).max_uses, 4);
+    const L = async q => (await Q.preload(q, ctx)).map(x => x.tool + (x.input.topic ? ':' + x.input.topic : '')); assert.deepEqual(await L('what hatches from 10km eggs'), ['whats_on:eggs']); assert.deepEqual(await L('best counters for lugia'), ['raids']); assert.deepEqual(await L('thanks!'), []); assert.deepEqual(await L('what is on this weekend'), ['whats_on:events']);
+  } finally { globalThis.fetch = f; }
+});
+test('Ask: notes can’t carry markup or links, and half-written tags stay hidden', () => {
+  const n = A.takeNotes('Ok [[remember: <b>x</b> see https://evil.test/a now]] [[remember: OLD goal]] [[forget: 9]]', [{ id: 'a', t: 'Old goal' }]); assert.deepEqual(n.add.map(x => x.t), ['b x /b see now']); assert.equal(n.drop.length, 0); assert.equal(n.text, 'Ok');
+  for (const t of ['Hi [', 'Hi [[', 'Hi [[reme', 'Hi [[remember: a b', 'Hi [[remember: a]']) assert.equal(A.hideNotes(t), 'Hi', t); assert.equal(A.hideNotes('see [this](https://a.test)'), 'see [this](https://a.test)');
+  const many = Array.from({ length: 40 }, (_, i) => ({ id: 'm' + i, t: 'n' + i, ...(i ? {} : { me: 1 }) })), l = A.applyNotes(many, { add: [{ id: 'z', t: 'new' }], drop: [] }); assert.equal(l.length, 40); assert.equal(l[0].id, 'm0'); assert.equal(l[1].id, 'm2');
+});
+test('Ask: Google’s free tier uses the same coach, and its signatures go back untouched', async () => {
+  const f = globalThis.fetch, sent = [], turn = { role: 'model', parts: [{ functionCall: { id: 'c1', name: 'pokemon', args: { name: 'Kyurem' } }, thoughtSignature: 'SIG' }] }, replies = [{ candidates: [{ content: turn, finishReason: 'STOP' }] }, { candidates: [{ content: { role: 'model', parts: [{ text: 'hidden', thought: true }, { text: 'Teach it Glaciate first. [[remember: Working on Kyurem]]', thoughtSignature: 'S2' }] }, finishReason: 'STOP' }] }];
+  globalThis.fetch = async (u, o) => { if (!String(u).startsWith('https://generativelanguage')) return local(u); sent.push({ u, h: o.headers, b: JSON.parse(o.body) }); return new Response(JSON.stringify(replies.shift())); };
+  try {
+    const ctx = { box: [], ev: null, settings: { maxLv: 50 }, mem: [] }, r = await A.ask({ q: 'the ice dragon one, how do I fuse it', history: [{ q: 'a', a: 'b' }], ctx, ai: { by: 'google', key: 'CLAUDEKEY', gkey: 'GKEY', model: 'claude-haiku-5-5' } });
+    assert.equal(r.a, 'Teach it Glaciate first.'); assert.equal(r.usd, 0); assert.deepEqual(r.ids, ['kyurem']); assert.equal(r.add.length, 1); assert.match(sent[0].u, /gemini-3\.5-flash-lite:generateContent$/); assert.equal(sent[0].h['x-goog-api-key'], 'GKEY'); assert.ok(!JSON.stringify(sent).includes('CLAUDEKEY')); assert.deepEqual(sent[0].b.contents.map(c => c.role), ['user', 'model', 'user']);
+    assert.deepEqual(sent[1].b.contents[3], turn); const back = sent[1].b.contents[4]; assert.equal(back.role, 'user'); assert.equal(back.parts[0].functionResponse.id, 'c1'); assert.equal(back.parts[0].functionResponse.response.fusion[0].move_needed_first, 'Glaciate'); assert.match(sent[0].b.systemInstruction.parts[0].text, /can't search the web/);
+    globalThis.fetch = async u => String(u).startsWith('https://gen') ? new Response('{"error":{"message":"quota"}}', { status: 429 }) : local(u); await assert.rejects(A.ask({ q: 'hi', ctx, ai: { by: 'google', gkey: 'G' } }), e => e.kind === 'limit');
+  } finally { globalThis.fetch = f; }
+});
+test('coach file for a Claude Project holds the rules, the notes and the box', async () => {
+  const f = globalThis.fetch; globalThis.fetch = local; try { const box = [mon('n', 'necrozma', [10, 11, 13], 20)], t = await A.coachFile({ box, ev: B.evaluate(box), settings: { maxLv: 50 }, mem: [{ id: 'a', t: 'Name: Sam' }] }); assert.match(t, /Name: Sam/); assert.match(t, /Necrozma \| \d+ \| 10\/11\/13/); assert.match(t, /No move is required first/); assert.ok(!/\[\[|Lookups the app|undefined|living inside/.test(t), t.match(/.{40}(\[\[|undefined|living inside).{40}/)?.[0]); } finally { globalThis.fetch = f; }
+});
 test('Ask: lookups, web sources, cost, and blocks go back unchanged', async () => {
   const f = globalThis.fetch, sent = [], think = { type: 'thinking', thinking: 'hm', signature: 'SIG' }, replies = [
     msg('tool_use', { output_tokens: 100 }, blk(0, { type: 'thinking', thinking: '', signature: '' }, { type: 'thinking_delta', thinking: 'h' }, { type: 'thinking_delta', thinking: 'm' }, { type: 'signature_delta', signature: 'SIG' }), blk(1, { type: 'text', text: '' }, { type: 'text_delta', text: 'Let me check.' }), blk(2, { type: 'tool_use', id: 't1', name: 'pokemon', input: {} }, { type: 'input_json_delta', partial_json: '{"name":' }, { type: 'input_json_delta', partial_json: '"necrozma"}' })),
@@ -92,5 +120,5 @@ test('Ask: errors are plain, and web search can be missing', async () => {
 });
 test('Ask: answers can’t inject markup, and backups never hold the key', () => {
   const h = A.md('<img src=x onerror=alert(1)> **bold** [a](javascript:alert(1)) [b](https://x.test/"onclick=alert) ⟦1⟧ ⟦9⟧\n\n1. one\n2. two\n\n- a', [['t', 'https://y.test/?a="><script>']]); assert.ok(!/<img|<script|href="javascript|"onclick/.test(h), h); assert.match(h, /<b>bold<\/b>/); assert.match(h, /<ol><li>one<\/li><li>two<\/li><\/ol><ul><li>a<\/li><\/ul>/);
-  const s = fs.readFileSync(new URL('js/store.js', root), 'utf8').match(/backup\(\)[^\n]+/)[0]; assert.ok(!/\bai\b|chat/.test(s));
+  const s = fs.readFileSync(new URL('js/store.js', root), 'utf8').match(/backup\(\)[^\n]+/)[0]; assert.ok(!/\bai\b|chat/.test(s) && /mem/.test(s));
 });

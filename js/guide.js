@@ -82,6 +82,11 @@ export async function facts(q, box, ev, teams) {
     const T = Date.now(), l = (await load('events.json').catch(() => [])).filter(e => !/battle-league|season|pass|research$/.test(e.type) && Date.parse(e.end) > T).sort((a, b) => Date.parse(a.start) - Date.parse(b.start)).slice(0, 6);
     if (l.length) out.push({ t: 'Events', lead: '', rows: l.map(e => kv(e.name, Date.parse(e.start) <= T ? `Now, until ${day(e.end)}` : day(e.start))), src: [['LeekDuck events', 'https://leekduck.com/events/']] });
   }
+  if (!ids.length && has(/\begg|hatch|research|\btask/)) {
+    const F = await load('field.json').catch(() => null);
+    if (F && has(/\begg|hatch/)) out.push({ t: 'Hatching now', lead: '', rows: Object.entries(F.eggs).filter(([k]) => { const m = t.match(/(\d+) ?km/); return !m || k.startsWith(m[1] + ' '); }).map(([k, v]) => kv(k, v.map(x => x[0]).join(', '))), src: [['LeekDuck eggs', 'https://leekduck.com/eggs/']] });
+    if (F && has(/research|\btask/)) out.push({ t: 'Field research', lead: '', rows: F.research.map(([k, v]) => kv(k, v.join(', '))), src: [['LeekDuck research', 'https://leekduck.com/research/']] });
+  }
   if (!out.length && has(/league|gbl|schedule|cup|season/)) { const { cur, next } = rotationsNow(); out.push({ t: 'Battle League', lead: cur ? `Now: ${cur.formats.map(fname).join(', ')}` : '', rows: next.slice(0, 4).map(r => kv(day(r.start), r.formats.map(fname).join(', '))), src: [] }); }
   return out;
 }
@@ -98,7 +103,7 @@ export function guideText() {
   l.push('OTHER FORM CHANGES'); for (const f of G.forms) l.push(`- ${full(f.from)} to ${full(f.to)}: ${f.candy} Candy${f.dust ? `, ${n0(f.dust)} Stardust` : ''}.`);
   l.push('ADVENTURE EFFECTS (every one the app knows)'); for (const x of G.fx) l.push(`- ${mvName(x.move)}, ${x.ids.map(full).join('/')}: ${N.effects[x.move] || ''} Costs ${fxCost(x)}. How to get the move: ${x.how}`);
   l.push('REMOTE TRADES (what people call distance or long-distance trades)'); const r = G.remote; l.push(`- Both Pokémon must have been caught more than ${r.days} days ago. ${r.perDay} Remote Trade a day. Each step has ${r.hours} hours. Each trainer lists up to ${r.picks} of the other’s tagged Pokémon.`); N.remote.rules.forEach(x => l.push('- ' + x));
-  l.push('TRADING'); N.trade.rules.forEach(x => l.push('- ' + x)); l.push('- Stardust discount by friendship: ' + G.friends.map(f => `${f.n} ${Math.round(f.off * 100)}%`).join(', ') + '.'); l.push('- Released Pokémon the game never lets you trade: ' + [...new Set(G.noTrade.map(full))].join(', ') + '. Shadow Pokémon can’t be traded either.');
+  l.push('TRADING'); N.trade.rules.forEach(x => l.push('- ' + x)); l.push('- Stardust discount by friendship: ' + G.friends.map(f => `${f.n} ${Math.round(f.off * 100)}%`).join(', ') + '.'); l.push('- Shadow Pokémon and most Mythicals can’t be traded. The pokemon lookup says yes or no for each one.');
   return l.join('\n');
 }
 
@@ -108,9 +113,21 @@ export const TOOLS = [
   { name: 'my_box', description: 'Search the Pokémon this trainer owns. Leave name out to sort the whole box.', input_schema: { type: 'object', properties: { name: { type: 'string' }, sort: { type: 'string', enum: ['cp', 'iv', 'great', 'ultra', 'master'], description: 'great, ultra and master sort by how useful each one is in that league' }, only: { type: 'string', enum: ['shadow', 'purified', 'lucky', 'perfect', 'ready', 'build', 'transfer'] }, limit: { type: 'integer', description: 'Up to 30. Default 12.' } } } },
   { name: 'battle_league', description: 'GO Battle League: what is live now, what comes next, and for one format the top-ranked Pokémon plus the best teams this trainer can field.', input_schema: { type: 'object', properties: { format: { type: 'string', description: 'A format id from an earlier call, or great, ultra or master. Leave out for whatever is live.' } } } },
   { name: 'raids', description: 'Raid bosses that are up now. With a boss name, also the best counters overall and the best ones this trainer owns.', input_schema: { type: 'object', properties: { boss: { type: 'string' } } } },
-  { name: 'whats_on', description: 'Events now and in the next three weeks, Team GO Rocket line-ups, and the latest move and release changes.', input_schema: { type: 'object', properties: {} } }
+  { name: 'whats_on', description: 'What is happening in the game: events with bonuses, featured Pokémon and codes; what hatches from eggs now; field research tasks and rewards; Team GO Rocket line-ups; or recent move changes and releases.', input_schema: { type: 'object', properties: { topic: { type: 'string', enum: ['events', 'eggs', 'research', 'rocket', 'changes'] } }, required: ['topic'] } }
 ];
 const one = n => { const s = spot(n, 1)[0]; if (s) return s; return find(n, 1, { mega: true })[0]; };
+/* Most questions name what they need. Fetching it first saves a paid round trip. */
+export async function preload(q, ctx) {
+  const t = norm(q), has = r => r.test(t), ids = spot(q, 2), want = [], out = [];
+  const raid = has(/raid|counter|beat|solo|duo/); for (const id of ids) want.push(raid ? ['raids', { boss: full(id) }] : ['pokemon', { name: full(id) }]);
+  if (raid && !ids.length) want.push(['raids', {}]);
+  if (has(/\begg|hatch/)) want.push(['whats_on', { topic: 'eggs' }]); if (has(/research|\btask/)) want.push(['whats_on', { topic: 'research' }]); if (has(/rocket|grunt|giovanni|sierra|cliff|arlo/)) want.push(['whats_on', { topic: 'rocket' }]);
+  if (has(/event|community day|spotlight|raid hour|what.?s on|happening|this week|weekend|today|tonight|tomorrow/)) want.push(['whats_on', { topic: 'events' }]);
+  if (has(/\bteams?\b|league|\bgbl\b|\bcup\b/)) want.push(['battle_league', has(/great/) ? { format: 'great' } : has(/ultra/) ? { format: 'ultra' } : has(/master/) ? { format: 'master' } : {}]);
+  if (!ids.length && has(/stardust|\bdust\b|power up|build|invest|upgrade|candy/)) want.push(['my_box', { only: 'build', limit: 10 }]); if (!ids.length && has(/transfer|clean|storage|space/)) want.push(['my_box', { only: 'transfer', limit: 10 }]);
+  for (const [tool, input] of want.slice(0, 3)) { const { _ids, ...r } = await lookup(tool, input, ctx).catch(() => ({ error: 1 })); if (!r.error) out.push({ tool, input, ids: _ids || [], out: JSON.stringify(r) }); }
+  return out;
+}
 export async function lookup(tool, a, { box, ev, settings, teams }) {
   await loadGuide(); a = a && typeof a === 'object' ? a : {};
   if (tool === 'pokemon') {
@@ -133,8 +150,11 @@ export async function lookup(tool, a, { box, ev, settings, teams }) {
     if (a.boss && !id) out.error = 'No Pokémon by that name in the app’s data.'; if (id) Object.assign(out, { boss: full(id), weak_to: TYPES.filter(x => eff(x, sp(id).types) > 1), best_overall_level_40: counters(id, 10).map(x => `${full(x.id)} with ${mvName(x.f)} and ${mvName(x.c)}`), best_owned: myCounters(id, box, specId, 8).map(x => `${full(x.id)} CP ${x.e.cp}, best with ${mvName(x.f)} and ${mvName(x.c)}`) }); return out;
   }
   if (tool === 'whats_on') {
-    const [E, K] = await Promise.all([load('events.json').catch(() => []), load('rocket.json').catch(() => [])]), T = Date.now(), soon = E.filter(e => Date.parse(e.end) > T && Date.parse(e.start) < T + 21 * 864e5).slice(0, 40);
-    return { events: soon.map(e => ({ name: e.name, start: e.start, end: e.end, link: e.link })), rocket: K.map(k => ({ who: k.name + (k.type ? ` (${k.type})` : ''), line_up: k.slots.map(s => s.map(x => x.name + (x.catch ? ' (you can catch it)' : '')).join(' or ')) })).slice(0, 30), recent_changes: (DB.changes || []).slice(0, 3).map(c => ({ date: c.date, released: (c.released || []).map(full), moves: (c.moves || []).map(([m, d]) => `${mvName(m)}: ${Object.entries(d).map(([k, [x, y]]) => `${k} ${x} to ${y}`).join(', ')}`) })), app_data_built: DB.meta?.built, _ids: [] };
+    const T = Date.now(), topic = a.topic || 'events', hm = iso => new Date(iso).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    if (topic === 'eggs' || topic === 'research') { const F = await load('field.json').catch(() => null); if (!F) return { error: 'No list in the app right now.' }; return topic === 'eggs' ? { hatching_now: Object.fromEntries(Object.entries(F.eggs).map(([k, v]) => [k, v.map(x => x[0]).join(', ')])), cant_be_shiny_yet: Object.values(F.eggs).flat().filter(x => !x[1]).map(x => x[0]) } : { tasks: F.research.map(([t, r]) => `${t}: ${r.join(', ')}`) }; }
+    if (topic === 'rocket') return { line_ups: (await load('rocket.json').catch(() => [])).map(k => `${k.name}${k.type ? ` (${k.type})` : ''}: ${k.slots.map(s => s.map(x => x.name + (x.catch ? '*' : '')).join(' or ')).join(' / ')}`), star_means: 'you can catch that one' };
+    if (topic === 'changes') return { recent: (DB.changes || []).slice(0, 3).map(c => ({ date: c.date, released: (c.released || []).map(full), moves: (c.moves || []).map(([m, d]) => `${mvName(m)}: ${Object.entries(d).map(([k, [x, y]]) => `${k} ${x} to ${y}`).join(', ')}`) })) };
+    return { events: (await load('events.json').catch(() => [])).filter(e => !/battle-league|season$/.test(e.type) && Date.parse(e.end) > T && Date.parse(e.start) < T + 21 * 864e5).slice(0, 24).map(e => `${e.name}: ${Date.parse(e.start) <= T ? 'on now' : hm(e.start)} until ${hm(e.end)}${e.about ? `. ${e.about}` : ''}`), times: 'local time' };
   }
   return { error: 'Unknown lookup.' };
 }

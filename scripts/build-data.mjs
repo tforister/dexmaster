@@ -100,9 +100,24 @@ if (unknown.length) console.warn('::warning::Unrecognised cups in the schedule, 
 
 const names = gm.pokemon.filter(p => !(p.tags || []).includes('shadow')).map(p => [p.speciesId, p.speciesName.toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(Boolean).sort((a, b) => b.length - a.length)]).sort((a, b) => b[1].length - a[1].length || b[1].join('').length - a[1].join('').length);
 function toId(n) { const w = n.toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\bforme?s?\b/g, ' ').split(/\s+/), sh = w.includes('shadow'); const hit = names.find(([, t]) => t.every(x => w.includes(x))); return hit ? (sh && P.has(hit[0] + '_shadow') ? hit[0] + '_shadow' : hit[0]) : null; }
+/* One line per event for Ask: bonuses, bosses, spawns, codes. */
+function about(e) {
+  const x = e.extraData || {}, l = [], shiny = a => a.map(p => p.name + (p.canBeShiny ? ' (can be shiny)' : '')).join(', ');
+  if (x.spotlight) l.push(`Featured: ${shiny(x.spotlight.list?.length ? x.spotlight.list : [x.spotlight])}`, `Bonus: ${x.spotlight.bonus}`);
+  if (x.communityday) l.push(`Featured: ${(x.communityday.spawns || []).map(p => p.name).join(', ')}`, `Bonuses: ${(x.communityday.bonuses || []).map(b => b.text.replace(/\*+$/, '')).join(', ')}`);
+  if (x.raidbattles?.bosses?.length) l.push(`Bosses: ${shiny(x.raidbattles.bosses)}`);
+  if (x.promocodes?.length) l.push(`Codes: ${x.promocodes.join(', ')}`);
+  return l.join('. ').slice(0, 420);
+}
+/* Eggs and field research. The research list doesn't mark Shinies reliably, so that flag is left out. */
+const eggs = await J('duck:eggs.json', true), tasks = await J('duck:research.json', true);
+if (eggs?.length || tasks?.length) {
+  const old = read('field.json') || {}, E = {}; for (const e of eggs || []) (E[e.eggType + (e.isAdventureSync ? ' (Adventure Sync)' : '') + (e.isGiftExchange ? ' (from gifts)' : '')] ||= []).push([e.name + (e.isRegional ? ' (regional)' : ''), e.canBeShiny ? 1 : 0]);
+  write('field.json', { eggs: eggs?.length ? E : old.eggs || {}, research: tasks?.length ? tasks.map(t => [t.text.replace(/<[^>]+>/g, '').trim(), (t.rewards || []).map(r => r.name)]).filter(t => t[1].length) : old.research || [] });
+}
 const raids = (await J('duck:raids.json', true))?.map(r => ({ name: r.name, id: toId(r.name), tier: r.tier.replace(/ Raids?$/, ''), shiny: r.canBeShiny, types: r.types.map(t => t.name), cp: r.combatPower.normal, wb: r.combatPower.boosted, weather: r.boostedWeather.map(b => b.name) }));
 const rocket = (await J('duck:rocketLineups.json', true))?.map(r => ({ name: r.name, title: r.title, type: r.type, slots: [r.firstPokemon, r.secondPokemon, r.thirdPokemon].map(s => (s || []).map(p => ({ name: p.name, id: toId(p.name), types: p.types, catch: p.isEncounter }))) }));
-if (events) write('events.json', events.filter(e => e.start && e.end && Date.parse(e.end) > Date.now() - 864e5).map(e => ({ name: e.name.split('|')[0].trim(), type: e.eventType, heading: e.heading, start: z(e.start), end: z(e.end), link: e.link })), true);
+if (events) write('events.json', events.filter(e => e.start && e.end && Date.parse(e.end) > Date.now() - 864e5).map(e => ({ name: e.name.split('|')[0].trim(), type: e.eventType, heading: e.heading, start: z(e.start), end: z(e.end), link: e.link, ...(about(e) ? { about: about(e) } : {}) })), true);
 if (raids?.length) write('raids.json', raids, true);
 if (rocket?.length) write('rocket.json', rocket, true);
 

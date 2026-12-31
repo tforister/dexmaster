@@ -5,7 +5,9 @@ Static PWA on GitHub Pages. Plain ES modules, no framework, no build step. Used 
 ## Where things are
 - `js/views/home.js` is the start screen: trainer photo, live leagues, a team, box, raids, events.
 - `js/calc.js` CP, levels, IV ranks, costs. `js/team.js` team scoring and generation (shared with the data build). `js/boxlogic.js` import, verdicts, ownership, search strings, scan solver. `js/scan.js` screenshot and video reading. `js/views/` one file per screen.
-- Ask: `js/guide.js` finds Pokémon in a question, builds the free answers and holds the AI’s read-only lookups. `js/ask.js` calls Claude with the user’s own key and formats answers. `js/views/ask.js` is the screen.
+- Ask (the coach is called Dex): `js/guide.js` finds Pokémon in a question, builds the free answers, holds the AI’s read-only lookups and `preload()`, which runs the obvious ones first so most questions take one call. `js/ask.js` has the coach’s instructions, memory notes, the calls to Claude or Google’s free tier, and answer formatting. `js/views/ask.js` is the screen.
+- Memory is `dm5_mem`: short notes the AI suggests with `[[remember: …]]` lines, shown to the user with Undo and a list in Ask settings.
+- `data/field.json` (eggs, field research) and `about` in `data/events.json` exist so the AI needs fewer paid web searches.
 - `data/guide.json` is built nightly from the game file by `scripts/build-guide.mjs` (fusions, Adventure Effects, trade limits). `data/guide-notes.json` is edited by hand: wording, trade and fusion rules, each with sources.
 - `js/sim-core.js` wraps PvPoke's own engine in `vendor/pvpoke/` (unmodified except `shim.js`, which is ours). Runs in `js/worker.js` and in Node.
 - `scripts/build-data.mjs` writes everything in `data/` except `data/season-rules.json`, which is edited by hand.
@@ -18,10 +20,10 @@ Static PWA on GitHub Pages. Plain ES modules, no framework, no build step. Used 
 
 4. If new regional, Mega or alternate forms were added, run `npm run art` to refresh `data/art.json` (a map only). Unmapped forms show the base picture.
 5. Ask: if `data/guide.json` has entries in `gaps`, add a description for each to `effects` in `data/guide-notes.json` from an official source. Check pokemongo.com for changes to trading, fusion, Mega or Adventure Effect rules; correct the notes and their `checked` date. Drop an `extra` entry once the game file covers it.
-6. Ask models: check that the IDs and prices in `MODELS` (`js/ask.js`) still match platform.claude.com/docs/en/about-claude/pricing.
+6. Ask models: check that the IDs and prices in `MODELS` (`js/ask.js`) still match platform.claude.com/docs/en/about-claude/pricing, and that the Gemini IDs still have a free tier. Keep the cheapest capable model as the everyday one: the user wants credit spending as low as possible.
 
 ## Rules
-- The Claude API key (`dm5_ai`) stays on the phone: never log it, commit it, add it to `backup()` or send it anywhere but api.anthropic.com. Never add third-party scripts to the app. AI and web text goes through `md()` or `esc()` before it reaches the page. The AI’s lookups stay read-only.
+- The API keys (`dm5_ai`) stay on the phone: never log, commit or add them to `backup()`. The Claude key goes only to api.anthropic.com, the Google key only to generativelanguage.googleapis.com. A Claude subscription login must never be used here: Anthropic doesn’t allow it in other apps. Never add third-party scripts to the app. AI and web text goes through `md()` or `esc()` before it reaches the page. The AI’s lookups stay read-only; memory notes are the only thing it can add, and they stay plain text, short and visible.
 - Run `npm test` before every push. Bump `V` in `sw.js` whenever any app file changes, or phones keep the old copy. New files go in `SHELL`.
 - `localStorage` keys start with `dm5_`. Never rename or drop one: it is the user's only copy of their box. Add a migration instead.
 - Never commit anyone's collection data. Pokémon pictures load from PokeAPI at run time (`artUrl` in `js/db.js`) and are cached on the phone; never commit art. The Home photo is the user's own screenshot, kept only in `dm5_card`; never commit it.
