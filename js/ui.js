@@ -1,4 +1,4 @@
-import { sp, name, full, find, move, mvName, isElite } from './db.js';
+import { sp, name, full, find, move, mvName, isElite, artUrl } from './db.js';
 export const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const TC = { normal: '#7d8290', fighting: '#c8395b', flying: '#6f8fd8', poison: '#9a4fc4', ground: '#c46a35', rock: '#a08f55', bug: '#74961b', ghost: '#5563ad', steel: '#4c8096', fire: '#ee7a35', water: '#3f86d0', grass: '#469c50', electric: '#c79a00', psychic: '#e65a66', ice: '#3fa99b', dragon: '#0f67ba', dark: '#4f4a58', fairy: '#d467c8' };
@@ -6,7 +6,12 @@ export const colors = id => { const t = sp(id)?.types || ['normal'], a = TC[t[0]
 export const ty = t => `<span class="ty" style="--a:${TC[t]}">${t}</span>`;
 export const types = id => (sp(id)?.types || []).map(ty).join(' ');
 export const nm = id => `<span class="${/_shadow$/.test(id) ? 'shd' : ''}">${esc(name(id))}</span>`;
-export const orb = id => `<span class="orb" style="${colors(id)}" aria-hidden="true">${sp(id)?.dex ?? '?'}</span>`;
+const sh = id => /_shadow$/.test(id) ? ' sh' : '';
+export const art = (id, eager) => `<span class="art${sh(id)}" data-n="${sp(id)?.dex ?? '?'}" aria-hidden="true">${sp(id) ? `<img src="${artUrl(id)}" alt="" decoding="async" ${eager ? '' : 'loading="lazy"'} draggable="false">` : ''}</span>`;
+export const orb = id => art(id).replace('class="art', 'class="orb art');
+export const hero = id => `<div class="sp-hero" style="${colors(id)}">${art(id, true)}</div>`;
+/* A picture that fails gets one more try, then the Pokédex number takes its place. */
+addEventListener('error', e => { const i = e.target; if (i?.tagName !== 'IMG' || !i.parentElement?.classList.contains('art')) return; if (!i.dataset.again) { i.dataset.again = 1; setTimeout(() => { i.src = i.src.split('?')[0] + '?r=1'; }, 2500); } else { i.parentElement.classList.add('x'); i.remove(); } }, true);
 export const n0 = n => Math.round(n).toLocaleString('en-US');
 export const kfmt = n => n >= 1e6 ? (n / 1e6).toFixed(1).replace('.0', '') + 'M' : n >= 1000 ? Math.round(n / 1000) + 'k' : String(n);
 export const IC = {

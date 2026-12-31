@@ -1,5 +1,5 @@
 // Game data access. init() must finish before anything else is used.
-export const DB = { sp: new Map(), mv: new Map(), byDex: new Map(), megas: new Map(), evo: {}, pve: {}, ranks: {}, season: null, meta: null, changes: [], formats: new Map(), search: [] };
+export const DB = { sp: new Map(), mv: new Map(), byDex: new Map(), megas: new Map(), evo: {}, pve: {}, ranks: {}, art: {}, season: null, meta: null, changes: [], formats: new Map(), search: [] };
 const cache = new Map();
 export async function load(f) {
   if (!cache.has(f)) cache.set(f, fetch('data/' + f).then(r => { if (!r.ok) throw new Error(`${f}: ${r.status}`); return r.json(); }).catch(e => { cache.delete(f); throw e; }));
@@ -20,8 +20,8 @@ export function index(core) {
   DB.search = core.pokemon.filter(p => !p.dup && !p.shadow).map(p => ({ id: p.speciesId, n: p.speciesName.toLowerCase(), d: p.dex, mega: p.mega, rel: p.released }));
 }
 export async function init() {
-  const [core, season, ranks, meta, changes] = await Promise.all([load('core.json'), load('season.json'), load('ranks.json'), load('meta.json'), load('changes.json')]);
-  index(core); Object.assign(DB, { season, ranks, meta, changes });
+  const [core, season, ranks, meta, changes, art] = await Promise.all([load('core.json'), load('season.json'), load('ranks.json'), load('meta.json'), load('changes.json'), load('art.json').catch(() => ({}))]);
+  index(core); Object.assign(DB, { season, ranks, meta, changes, art });
   season.formats.forEach(f => DB.formats.set(f.id, f));
 }
 export async function format(id) {
@@ -53,3 +53,6 @@ export function find(q, n = 8, { mega = false } = {}) {
 export const short = f => fname(f).replace(/^(Great|Ultra|Master) League: Mega Edition$/, '$1 (Mega)').replace(/^(Great|Ultra|Master) League$/, '$1').replace(/: Great League Edition$/, '');
 /* What the game shows by default: no region or form. */
 export const bare = id => (sp(id)?.speciesName || id).replace(/\s*\(.*?\)/g, '');
+/* Pictures load from PokeAPI's public sprite set at run time. None are stored in this project. */
+export const ART = 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/';
+export function artUrl(id) { const k = String(DB.art[plain(id)] ?? sp(id)?.dex ?? 0); return ART + (k[0] === 'a' ? 'official-artwork/' + k.slice(1) : 'home/' + k) + '.png'; }

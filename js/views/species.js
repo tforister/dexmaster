@@ -1,5 +1,5 @@
 import { DB, sp, full, name, plain, dexOf } from '../db.js';
-import { $, $$, esc, nm, sheet, orb, types, moveRow, mvs, TC, ty, n0, copy } from '../ui.js';
+import { $, $$, esc, nm, sheet, orb, types, moveRow, mvs, TC, ty, n0, copy, hero } from '../ui.js';
 import { topIvs, LEAGUES, eff, TYPES, cpAt } from '../calc.js';
 import { store } from '../store.js';
 import { line, specId } from '../boxlogic.js';
@@ -14,7 +14,7 @@ export function openSpecies(id, F) {
   const mine = store.box.filter(e => (e.sh === 1) === /_shadow$/.test(id) && line(e.id).some(x => x.id === (p.mega ? base.replace(/_(mega|primal).*/, '') : base)));
   const list = l => l.map(([o, v]) => `<button class="sp" data-o="${o}">${orb(o)}<span class="t"><b>${nm(o)}</b></span><span class="v ${v > 500 ? 'good' : 'bad'}">${v}</span></button>`).join('');
   const ivL = p.mega ? LEAGUES.filter(l => l.cp >= 1500) : LEAGUES;
-  const s = sheet(nm(id), `<div class="pad row wrap" style="margin-bottom:14px">${types(id)}<span class="mut sm">#${p.dex}${p.released ? '' : ' · not released yet'}</span></div>
+  const s = sheet(nm(id), `${hero(id)}<div class="pad row wrap" style="margin-bottom:14px">${types(id)}<span class="mut sm">#${p.dex}${p.released ? '' : ' · not released yet'}</span></div>
   ${r ? `<div class="big3"><div><b>${r.r}</b>rank</div><div><b>${Math.round(r.v)}</b>score</div><div><b>${r.s[0]}</b>lead</div><div><b>${r.s[2]}</b>swap</div></div><div class="panel"><h3>Best moves</h3><div class="moves" id="mv">${r.mv.map(m => moveRow(id, m)).join('')}</div><p class="sm mut" style="margin-top:10px">${esc(F.info.name)}</p>${r.note ? `<hr><p class="sm">${esc(r.note)}</p><p class="sm mut">PvPoke’s note</p>` : ''}</div>
   ${r.w?.length ? `<div class="sec"><h2>Beats</h2><span>500 is a tie</span></div><div class="rows">${list(r.w)}</div>` : ''}${r.l?.length ? `<div class="sec"><h2>Loses to</h2></div><div class="rows">${list(r.l)}</div>` : ''}` : F ? `<p class="note">Not ranked in ${esc(F.info.name)}.</p>` : ''}
   <div class="pad" style="display:grid;gap:10px;margin-bottom:14px">${r ? '<button class="btn pri" id="bt">Build teams around it</button>' : ''}${sib ? `<button class="btn" id="sb">See the ${/_shadow$/.test(id) ? 'regular' : 'Shadow'} version</button>` : ''}</div>

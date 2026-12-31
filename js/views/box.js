@@ -1,5 +1,5 @@
 import { DB, sp, full, name, format, rotationsNow, bare } from '../db.js';
-import { $, $$, esc, nm, orb, sheet, toast, copy, n0, kfmt, types, confirmSheet, picker, moveRow, day } from '../ui.js';
+import { $, $$, esc, nm, orb, sheet, toast, copy, n0, kfmt, types, confirmSheet, picker, moveRow, day, hero } from '../ui.js';
 import { store } from '../store.js';
 import { evaluate, specId, costTo, oneStr, safeBatches, uses, own, line } from '../boxlogic.js';
 import { nickname, levelsFor, LEAGUES } from '../calc.js';
@@ -13,8 +13,8 @@ export const touch = () => { store.rev = (store.rev || 0) + 1; store.save('box')
 const V = { ready: ['Ready', 'g'], build: ['Build', 'b'], keep: ['Keep', ''], move: ['Transfer', 'r'] };
 
 export default {
-  async show(el) {
-    root = el; document.documentElement.dataset.lg = 'C';
+  async show(el, arg) {
+    root = el; if (V[arg]) { S.v = arg; S.n = 60; } document.documentElement.dataset.lg = 'C';
     if (!store.box.length) { el.innerHTML = `<header class="field slim"><h1>Your box</h1><p class="sub">Every Pokémon you own, valued for every league.</p></header><div class="empty"><h3>Nothing here yet</h3><p>Import your Poké Genie export once, then add new catches with screenshots.</p><a class="btn pri" href="#add">Add Pokémon</a></div>`; return; }
     draw();
   }
@@ -44,7 +44,7 @@ const redraw = () => { if (root?.isConnected && location.hash.startsWith('#box')
 export function openEntry(e) {
   if (!e) return; const r = evalBox().res.get(e.u) || {}, id = specId(e), good = (r.us || uses(e, store.settings.maxLv)).filter(u => u.meta >= 40 || u.id === e.id).sort((a, b) => a.cp - b.cp || b.meta - a.meta);
   const first = r.lead || good[0]; let pick = first;
-  const s = sheet(nm(id), `<div class="pad row wrap" style="margin-bottom:12px">${types(id)}${r.v ? `<span class="tag ${V[r.v][1]}">${V[r.v][0]}</span>` : ''}${e.lk ? '<span class="tag y">Lucky</span>' : ''}${e.sh === 2 ? '<span class="tag">Purified</span>' : ''}</div>
+  const s = sheet(nm(id), `${hero(id)}<div class="pad row wrap" style="margin-bottom:12px">${types(id)}${r.v ? `<span class="tag ${V[r.v][1]}">${V[r.v][0]}</span>` : ''}${e.lk ? '<span class="tag y">Lucky</span>' : ''}${e.sh === 2 ? '<span class="tag">Purified</span>' : ''}</div>
   <div class="big3"><div><b>${e.cp}</b>CP</div><div><b>${e.hp}</b>HP</div><div><b style="font-size:23px;line-height:28px">${e.iv.join('/')}</b>IVs</div><div><b>${e.lv}</b>level</div></div>${r.why ? `<p class="note">${esc(r.why)}</p>` : ''}
   <div class="panel"><h3>By league</h3><table class="lg-t"><tr><th>As</th><th>IV rank</th><th>Meta</th><th>To finish</th></tr>${good.map((u, i) => { const c = costTo(e, u), done = u.id === e.id && e.lv >= u.level - .5; return `<tr data-u="${i}" style="cursor:pointer"><td><b>${u.L.name}</b><small>${esc(name(u.id))}</small></td><td class="num">${u.over ? '–' : n0(u.rank)}<small>${u.over ? '' : u.pct.toFixed(1) + '%'}</small></td><td class="num">${u.metaRank ? '#' + u.metaRank : '–'}</td><td class="num">${u.over ? 'Over the cap' : done ? '<span class="good">Done</span>' : kfmt(c.dust) + ' dust'}<small>${u.over || done ? '' : `${c.candy} candy${c.xl ? ` + ${c.xl} XL` : ''}`}</small></td></tr>`; }).join('')}</table></div>
   <div class="panel"><h3>In-game name</h3><p class="sm mut" style="margin:-4px 0 10px">Tap a league above to change the tag.</p><div class="row"><div class="code grow" id="nn" style="font-size:19px"></div><button class="btn small" id="cn">Copy</button></div></div>

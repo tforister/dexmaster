@@ -40,5 +40,9 @@ test('every format: teams are legal, eligible and scored', () => {
     const seen = new Set(f.teams.map(t => T.teamKey(t.m.map(m => m.id)))); assert.equal(seen.size, f.teams.length); const g = T.generate(f, f.rank.slice(0, 60).map(r => r.id), D.dexOf, { count: 8, seed: 3, avoid: seen }); g.forEach(t => assert.ok(!seen.has(T.teamKey(t))));
   }
 });
+test('every Pokémon has a picture address', () => {
+  D.DB.art = J('art.json'); for (const p of D.DB.sp.values()) assert.match(D.artUrl(p.speciesId), /other\/(home|official-artwork)\/\d+(-[a-z-]+)?\.png$/, p.speciesId);
+  assert.match(D.artUrl('ninetales_alolan_shadow'), /10104\.png/); assert.match(D.artUrl('azumarill'), /\/184\.png/); for (const k in D.DB.art) assert.ok(D.sp(k), k);
+});
 test('schedule is usable', () => { for (const r of season.rotations) { assert.ok(Date.parse(r.start) < Date.parse(r.end)); assert.ok(r.formats.length); } });
 test('offline list matches the files on disk', () => { const l = [...fs.readFileSync(new URL('sw.js', root), 'utf8').match(/SHELL = \[([\s\S]*?)\];/)[1].matchAll(/'([^']+)'/g)].map(m => m[1]).filter(x => x !== './'); l.forEach(f => assert.ok(fs.existsSync(new URL(f, root)), f)); for (const f of [...fs.readdirSync(new URL('js', root)).filter(f => f.endsWith('.js')).map(f => 'js/' + f), ...fs.readdirSync(new URL('js/views', root)).map(f => 'js/views/' + f)]) assert.ok(l.includes(f), f + ' missing from sw.js'); });

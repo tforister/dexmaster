@@ -1,16 +1,16 @@
 import { init, DB, load, rotationsNow } from './db.js';
 import { $, $$, esc, closeAll, toast } from './ui.js';
 import { store } from './store.js';
-import battle from './views/battle.js'; import meta from './views/meta.js'; import add from './views/add.js'; import box from './views/box.js'; import more from './views/more.js';
-const V = { battle, meta, add, box, more };
+import home from './views/home.js'; import battle from './views/battle.js'; import meta from './views/meta.js'; import add from './views/add.js'; import box from './views/box.js'; import more from './views/more.js';
+const V = { home, battle, meta, add, box, more };
 const view = $('#view'); let cur;
 export function go(h) { if (location.hash === '#' + h) route(); else location.hash = h; }
 function route() {
   closeAll();
-  const [v, ...rest] = (location.hash.slice(1) || 'battle').split('-'), k = V[v] ? v : 'battle';
-  $$('#nav a').forEach(a => a.dataset.v === k ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  const [v, ...rest] = (location.hash.slice(1) || 'home').split('-'), k = V[v] ? v : 'home';
+  $$('#nav a').forEach(a => a.dataset.v === (k === 'meta' ? 'battle' : k) ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   cur?.leave?.(); cur = V[k]; document.documentElement.removeAttribute('data-lg'); view.innerHTML = ''; scrollTo(0, 0);
-  Promise.resolve(cur.show(view, rest.join('-'))).catch(fail);
+  Promise.resolve(cur.show(view, rest.join('-'))).then(() => $('meta[name=theme-color]').content = getComputedStyle(document.documentElement).getPropertyValue('--lg').trim()).catch(fail);
 }
 function fail(e) { console.error(e); view.innerHTML = `<div class="empty" style="padding-top:26vh"><h3>This screen didn’t load</h3><p>${esc(e.message || e)}</p><button class="btn pri" onclick="location.reload()">Try again</button></div>`; }
 store.onfull = () => toast('This browser is out of storage. Export a backup from Tools.');

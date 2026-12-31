@@ -1,5 +1,5 @@
 import { DB, format, rotationsNow, fname, short, lgKey, sp, name, full, dexOf, mvName, plain } from '../db.js';
-import { $, $$, esc, nm, colors, sheet, toast, copy, IC, picker, until, day, heat, kfmt, n0, orb, share, moveRow, confirmSheet, types } from '../ui.js';
+import { $, $$, esc, nm, colors, sheet, toast, copy, IC, picker, until, day, heat, kfmt, n0, orb, art, share, moveRow, confirmSheet, types } from '../ui.js';
 import { store, today } from '../store.js';
 import { scoreTeam, generate, teamKey, swaps, assignRoles, legalTeam, eligible } from '../team.js';
 import { teamOwn, oneStr, specId } from '../boxlogic.js';
@@ -77,7 +77,7 @@ function drawTeams() {
   if (S.mode === 'saved') return drawSaved(el);
   if (S.mode === 'box' && !store.box.length) { el.innerHTML = `<div class="empty"><h3>Your box is empty</h3><p>Add your Pokémon and this tab builds teams you can actually field.</p><a class="btn pri" href="#add">Add Pokémon</a></div>`; return; }
   const list = S.list ? teamsFor(F).filter(allow).sort((a, b) => (b.src === 'tested') - (a.src === 'tested') || (b.ts || 0) - (a.ts || 0) || b.s - a.s) : S.shown, l = S.mode === 'top' ? left() : 0;
-  el.innerHTML = `<div class="scroll">${S.mode === 'top' ? `<button class="chip" id="only" aria-pressed="${S.only}">I can build these</button><button class="chip" id="all" aria-pressed="${S.list}">Show all ${teamsFor(F).filter(allow).length}</button>` : ''}<button class="chip" id="around">Build around…</button><button class="chip" id="seenit">Add a team I saw</button></div>
+  el.innerHTML = `<div class="scroll"><a class="chip" href="#meta-${F.info.id}">Rankings</a>${S.mode === 'top' ? `<button class="chip" id="only" aria-pressed="${S.only}">I can build these</button><button class="chip" id="all" aria-pressed="${S.list}">Show all ${teamsFor(F).filter(allow).length}</button>` : ''}<button class="chip" id="around">Build around…</button><button class="chip" id="seenit">Add a team I saw</button></div>
   ${list.length ? list.map((t, i) => card(t, i)).join('') : `<div class="empty"><h3>No teams match</h3><p>${S.mode === 'box' ? 'You don’t have three eligible Pokémon for this format yet.' : 'Turn off the filter to see teams you’d need to build toward.'}</p></div>`}
   ${S.list ? '' : `<div class="pad"><button class="btn pri block" id="more">Refresh: five new teams</button><p class="ctr mut sm" style="margin-top:9px">${S.mode === 'top' ? (l ? `${l} more in the ${esc(F.info.name)} library` : 'You’ve seen the whole library. Refresh now builds new ones.') : 'Built from Pokémon you own. Ready ones come first.'}</p></div>`}
   ${S.mode === 'top' ? `<details class="pad" style="margin-top:10px"><summary>Where these teams come from</summary><div class="sm mut" style="display:grid;gap:8px;padding-bottom:8px">${F.info.testedOn ? `<p><b>Practice-tested</b> teams come from battles other players ran in PvPoke’s training mode, with results as of ${esc(F.info.testedOn)}. They aren’t ladder results.</p>` : ''}<p><b>PvPoke pick</b> teams are written by PvPoke’s author. <b>Solver</b> teams are built by simulating every trio against the ${F.meta.length} most common opponents.</p><p>The number is coverage: 50 is an average trio of ranked picks, 97 is about the best possible. It can’t measure your play or bad leads.</p></div></details>` : ''}`;
@@ -87,11 +87,16 @@ function drawTeams() {
   $('#all', el)?.addEventListener('click', () => { S.list = !S.list; drawTeams(); });
   $('#around', el).onclick = around; $('#seenit', el).onclick = () => addSeen(F);
 }
+/* Home's pick: real teams you can field first, best results first. */
+export function bestTeams(F) {
+  const v = t => { const o = store.box.length ? teamOwn(store.box, t.m.map(m => m.id), F.info, store.settings.maxLv) : null; return (o ? (3 - o.missing) * 30 + o.ready * 14 - Math.min(20, o.dust / 40000) : 0) + t.s * .5 + ({ mine: 20, tested: 12, curated: 10 }[t.src] || 0); };
+  const l = teamsFor(F).map(t => [v(t), t]).sort((a, b) => b[0] - a[0]).map(x => x[1]), out = [], lead = {}; for (const t of l) { const k = t.m[0].id; if ((lead[k] = (lead[k] || 0) + 1) < 3) out.push(t); if (out.length > 24) break; } return out;
+}
 export function card(t, i, F = S.F) {
   const ids = t.m.map(m => m.id), o = store.box.length ? teamOwn(store.box, ids, F.info, store.settings.maxLv) : null, sv = store.teams.find(x => x.f === F.info.id && teamKey(x.m.map(m => m.id)) === teamKey(ids));
   const sc = scoreTeam(F, ids), th = sc?.threats.slice(0, 2).map(x => name(x.id)).join(' and ');
   const head = o ? (o.missing ? `${o.missing} missing` : o.ready === 3 ? 'Ready to battle' : `${kfmt(o.dust)} dust to finish`) : SRC[t.src];
-  return `<article class="team" data-i="${i}"><button class="trio" data-open aria-label="Open team: ${ids.map(full).join(', ')}">${ids.map((id, k) => { const x = o?.m[k]; return `<span class="tile" style="${colors(id)}"><span class="role">${ROLE[k]}</span><span><span class="nm">${nm(id)}</span>${x ? `<span class="st ${x.st}"><i></i>${x.st === 'ready' ? 'Ready' : x.st === 'none' ? 'Missing' : x.steps ? 'Evolve' : 'Power up'}</span>` : ''}</span></span>`; }).join('')}</button>
+  return `<article class="team" data-i="${i}"><button class="trio" data-open aria-label="Open team: ${ids.map(full).join(', ')}">${ids.map((id, k) => { const x = o?.m[k]; return `<span class="tile" style="${colors(id)}">${art(id, i < 2)}<span class="role">${ROLE[k]}</span><span class="cap"><span class="nm">${nm(id)}</span>${x ? `<span class="st ${x.st}"><i></i>${x.st === 'ready' ? 'Ready' : x.st === 'none' ? 'Missing' : x.steps ? 'Evolve' : 'Power up'}</span>` : ''}</span></span>`; }).join('')}</button>
   <div class="team-b"><span class="cov" style="--p:${t.s};--c:${t.s >= 68 ? 'var(--good)' : t.s >= 45 ? 'var(--warn)' : 'var(--bad)'}" title="Coverage">${t.s}</span><div class="why"><b>${head}</b>${o ? SRC[t.src] : ''}${t.src === 'tested' ? `${o ? ', ' : ''}${t.games} games` : ''}${th ? `${o || t.src === 'tested' ? '. ' : ''}Watch for ${esc(th)}` : ''}</div><button class="ico star" data-star aria-pressed="${!!sv}" aria-label="Star this team">${IC.star}</button></div></article>`;
 }
 export function star(t, F) {
@@ -99,7 +104,7 @@ export function star(t, F) {
   if (i >= 0) { const x = store.teams[i]; const rm = () => { store.teams.splice(store.teams.indexOf(x), 1); store.save('teams'); toast('Removed from Starred'); }; if (x.w || x.l || x.notes || x.src === 'mine') { return new Promise(r => confirmSheet('Remove this team?', 'Its results and notes will be deleted too.', 'Remove', () => { rm(); r(false); })); } rm(); return false; }
   store.teams.unshift({ u: store.uid(), f: F.info.id, m: t.m, s: t.s, src: t.src, games: t.games, ts: t.ts, st: 'try', w: 0, l: 0, at: today() }); store.save('teams'); toast('Starred. Find it under Starred.'); return true;
 }
-function bindCards(el, list, F = S.F) {
+export function bindCards(el, list, F = S.F) {
   $$('.team', el).forEach(c => { const t = list[+c.dataset.i]; $('[data-open]', c).onclick = () => openTeam(t, F); const s = $('[data-star]', c); if (s) s.onclick = async () => { const on = await star(t, F); s.setAttribute('aria-pressed', on); const n = $('[data-m=saved]', root); if (n) n.textContent = `Starred${store.teams.length ? ' ' + store.teams.length : ''}`; if (S.mode === 'saved') drawTeams(); }; });
 }
 
@@ -132,7 +137,7 @@ export function openTeam(t0, F) {
   const paint = () => {
     const ids = t.m.map(m => m.id), sc = scoreTeam(F, ids), o = teamOwn(store.box, ids, F.info, store.settings.maxLv), sv = store.teams.find(x => x.f === F.info.id && teamKey(x.m.map(m => m.id)) === teamKey(ids)), hasBox = store.box.length > 0;
     const owned = o.m.filter(x => x.e).map(x => x.e);
-    $('#tb', s.el).innerHTML = `<div class="team"><div class="trio">${ids.map((id, k) => `<button class="tile" style="${colors(id)};text-align:left" data-sp="${id}"><span class="role">${ROLE[k]}</span><span class="nm">${nm(id)}</span></button>`).join('')}</div>
+    $('#tb', s.el).innerHTML = `<div class="team"><div class="trio">${ids.map((id, k) => `<button class="tile" style="${colors(id)};text-align:left" data-sp="${id}">${art(id, true)}<span class="role">${ROLE[k]}</span><span class="cap"><span class="nm">${nm(id)}</span></span></button>`).join('')}</div>
       <div class="team-b"><span class="cov" style="--p:${t.s};--c:${t.s >= 68 ? 'var(--good)' : t.s >= 45 ? 'var(--warn)' : 'var(--bad)'}">${t.s}</span><div class="why"><b>${esc(F.info.name)}</b>${SRC[t.src] || ''}${t.games ? `, ${t.games} practice games` : ''}${sc ? `. Beats ${sc.covered} of ${sc.of} common picks` : ''}</div><button class="ico star" id="st" aria-pressed="${!!sv}" aria-label="Star this team">${IC.star}</button></div></div>
       ${t.yt?.by || t.yt?.url ? `<p class="note">Seen from ${esc(t.yt.by || 'a video')}${t.yt.url ? ` · <a href="${esc(t.yt.url)}" target="_blank" rel="noopener">Open video</a>` : ''}</p>` : ''}
       ${sc ? `<div class="panel"><h3>Matchups</h3><p class="sm mut" style="margin:-4px 0 10px">Each strip is one opponent, most common first. Green wins, red loses. Tap one for its name.</p><div class="heat">${ids.map((id, k) => `<div class="hr" role="group" aria-label="${esc(full(id))}">${F.meta.map((m, j) => { const v = F.rows[id][j]; return `<button style="background:${heat(v)}" data-h="${k},${j}" aria-label="${esc(full(m.id))} ${v}"></button>`; }).join('')}</div>`).join('')}</div><p id="hp" class="sm" style="margin-top:10px;min-height:21px"></p>
