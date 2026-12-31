@@ -1,5 +1,5 @@
 /* Offline support. App files: cached copy first, refreshed in the background. Data: network first so rankings stay current. */
-const V = 'dm-v5.0.0', DATA = 'dm-data';
+const V = 'dm-v5.0.1', DATA = 'dm-data';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/app.js', 'js/db.js', 'js/calc.js', 'js/team.js', 'js/boxlogic.js', 'js/store.js', 'js/ui.js', 'js/sim.js', 'js/sim-core.js', 'js/worker.js', 'js/scan.js', 'js/raid.js', 'js/views/battle.js', 'js/views/meta.js', 'js/views/species.js', 'js/views/add.js', 'js/views/box.js', 'js/views/more.js',
   'vendor/pvpoke/shim.js', 'vendor/pvpoke/DamageCalculator.js', 'vendor/pvpoke/TimelineEvent.js', 'vendor/pvpoke/TimelineAction.js', 'vendor/pvpoke/ActionLogic.js', 'vendor/pvpoke/Pokemon.js', 'vendor/pvpoke/Battle.js',
   'vendor/fonts/barlow-condensed-latin-700-italic.woff2', 'vendor/fonts/barlow-condensed-latin-800-italic.woff2', 'vendor/fonts/barlow-latin-500-normal.woff2', 'vendor/fonts/barlow-latin-600-normal.woff2', 'vendor/fonts/barlow-latin-700-normal.woff2', 'icons/icon-180.png', 'icons/icon-192.png'];

@@ -23,9 +23,9 @@ export default {
 /* ---------- simulator ---------- */
 const Q = { cp: 1500, a: { id: null, sh: 0, mv: [], src: 'd' }, b: { id: null, sh: 0, mv: [], src: 'd' }, sa: 1, sb: 1 };
 async function simUI(el) {
-  const F = {}; for (const c of [1500, 2500, 10000]) F[c] = await format('mega-' + c); F[500] = await format('little-500');
+  const F = {}, need = async c => F[c] ||= await format(c === 500 ? 'little-500' : 'mega-' + c).catch(() => ({ byId: new Map(), rank: [] })); await need(Q.cp);
   const sid = s => s.sh && DB.sp.has(s.id + '_shadow') ? s.id + '_shadow' : s.id;
-  if (!Q.a.id) { const r = F[1500].rank; Q.a.id = plain(r[1].id); Q.a.sh = /_shadow$/.test(r[1].id) ? 1 : 0; Q.b.id = plain(r[2].id); Q.b.sh = /_shadow$/.test(r[2].id) ? 1 : 0; }
+  if (!Q.a.id) { const r = F[Q.cp].rank.length > 3 ? F[Q.cp].rank : [{}, { id: 'azumarill' }, { id: 'medicham' }]; Q.a.id = plain(r[1].id); Q.a.sh = /_shadow$/.test(r[1].id) ? 1 : 0; Q.b.id = plain(r[2].id); Q.b.sh = /_shadow$/.test(r[2].id) ? 1 : 0; }
   const side = (k, l) => `<div class="panel" id="s${k}"><h3>${l}</h3><div data-p></div><div class="g2" style="margin-top:12px"><label class="f">Type<select data-sh><option value="0">Regular</option><option value="1">Shadow</option></select></label><label class="f">Shields<select data-n>${[0, 1, 2].map(n => `<option ${Q['s' + k] === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div><label class="f">IVs<select data-iv></select></label><div data-m></div></div>`;
   el.innerHTML = `<div class="seg" role="tablist">${[[1500, 'Great'], [2500, 'Ultra'], [10000, 'Master'], [500, 'Little']].map(([c, l]) => `<button role="tab" data-cp="${c}" aria-selected="${Q.cp === c}">${l}</button>`).join('')}</div>${side('a', 'Yours')}${side('b', 'Theirs')}<div class="pad" style="margin-bottom:14px"><button class="btn pri block" id="go">Battle</button></div><div id="r"></div>`;
   const pick = (k) => {
@@ -38,7 +38,7 @@ async function simUI(el) {
     $$('[data-v]', bx).forEach(x => x.onchange = () => s.mv[+x.dataset.v] = x.value);
   };
   for (const k of ['a', 'b']) { const s = Q[k], bx = $('#s' + k, el); picker($('[data-p]', bx), { value: s.id, mega: true, onpick: id => { s.id = plain(id); if (!DB.sp.has(s.id + '_shadow')) s.sh = 0; pick(k); } }); $('[data-sh]', bx).onchange = e => { s.sh = +e.target.value; pick(k); }; $('[data-n]', bx).onchange = e => Q['s' + k] = +e.target.value; $('[data-iv]', bx).onchange = e => s.src = e.target.value; pick(k); }
-  $$('[data-cp]', el).forEach(b => b.onclick = () => { Q.cp = +b.dataset.cp; $$('[data-cp]', el).forEach(x => x.setAttribute('aria-selected', x === b)); pick('a'); pick('b'); $('#r', el).innerHTML = ''; });
+  $$('[data-cp]', el).forEach(b => b.onclick = async () => { await need(+b.dataset.cp); Q.cp = +b.dataset.cp; $$('[data-cp]', el).forEach(x => x.setAttribute('aria-selected', x === b)); pick('a'); pick('b'); $('#r', el).innerHTML = ''; });
   $('#go', el).onclick = async () => {
     const spec = k => { const s = Q[k], o = { id: sid(s), moves: s.mv.filter(m => m) }, e = s.src !== 'd' && store.box.find(x => x.u === s.src); if (e) { o.ivs = e.iv; const { bestLevel } = CALC; o.level = Math.min(50, Math.max(bestLevel(sp(o.id).baseStats, e.iv, Q.cp, 50), 1)); } return o; }, r = $('#r', el); r.innerHTML = '<p class="note">Simulating…</p>';
     try { const x = await sim('simulate', { cp: Q.cp, a: spec('a'), b: spec('b'), sa: Q.sa, sb: Q.sb }); const d = x.detail, A = full(sid(Q.a)), B = full(sid(Q.b)), win = d.rating > 500, tie = d.rating === 500;

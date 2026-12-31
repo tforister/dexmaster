@@ -1,4 +1,4 @@
-import { init, DB } from './db.js';
+import { init, DB, load, rotationsNow } from './db.js';
 import { $, $$, esc, closeAll, toast } from './ui.js';
 import { store } from './store.js';
 import battle from './views/battle.js'; import meta from './views/meta.js'; import add from './views/add.js'; import box from './views/box.js'; import more from './views/more.js';
@@ -14,7 +14,11 @@ function route() {
 }
 function fail(e) { console.error(e); view.innerHTML = `<div class="empty" style="padding-top:26vh"><h3>This screen didn’t load</h3><p>${esc(e.message || e)}</p><button class="btn pri" onclick="location.reload()">Try again</button></div>`; }
 store.onfull = () => toast('This browser is out of storage. Export a backup from Tools.');
-init().then(() => { addEventListener('hashchange', route); route(); }).catch(fail);
+init().then(() => {
+  addEventListener('hashchange', route); route();
+  // Save this week's and next week's formats for offline use, one at a time, once the first screen is up.
+  setTimeout(async () => { const { cur, next } = rotationsNow(), f = new Set([cur, next[0]].filter(Boolean).flatMap(r => r.formats).filter(x => DB.formats.has(x))); for (const x of [...[...f].map(i => `formats/${i}.json`), 'raids.json', 'events.json', 'rocket.json']) await load(x).catch(() => { }); }, 5000);
+}).catch(fail);
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   navigator.serviceWorker.register('sw.js').then(r => {
     r.addEventListener('updatefound', () => { const n = r.installing; n?.addEventListener('statechange', () => { if (n.state === 'installed' && navigator.serviceWorker.controller) toast('DexMaster was updated. Reopen it to use the new version.'); }); });
