@@ -27,7 +27,7 @@ function paint() {
 export default {
   async show(el) {
     root = el; paint(); const c = store.card, { cur, next } = rotationsNow(), live = (cur || next[0])?.formats.filter(f => DB.formats.has(f)) || [], ev = store.box.length ? evalBox() : null;
-    const cnt = { ready: 0, build: 0, keep: 0, move: 0 }; ev?.res.forEach(r => cnt[r.v]++); const w = store.log.filter(g => g.r === 'w').length, L = store.log.length;
+    const cnt = { ready: 0, build: 0, keep: 0, move: 0 }; ev?.res.forEach(r => cnt[r.v === 'look' ? 'keep' : r.v]++); const w = store.log.filter(g => g.r === 'w').length, L = store.log.length;
     el.innerHTML = `<div class="home ${c ? 'has' : ''}">${c ? `<section class="hero"><div class="hero-bk" style="background-image:url(${c.img})"></div><button class="hero-tap" id="tr" aria-label="Open your trainer stats"><img class="hero-im" src="${c.img}" alt=""></button><button class="hero-ed" id="ed" aria-label="Change photo">${I.cam}</button></section>`
       : `<header class="field"><div class="kick"><span class="brand">DexMaster</span></div><h1>Make it yours</h1><p class="sub">Use a screenshot of your trainer page as your Home screen. It stays on this phone.</p><button class="btn hero-add" id="ed">${I.cam} Choose screenshot</button></header>`}
     <input type="file" id="ph" accept="image/*" hidden>

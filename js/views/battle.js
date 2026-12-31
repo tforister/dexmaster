@@ -7,6 +7,7 @@ import { lacks, mvHow } from '../keep.js';
 import { sim } from '../sim.js';
 import { openSpecies } from './species.js';
 import { raidsTab, openParty } from './party.js';
+import { evalBox } from './box.js';
 import { judge, keyFor } from '../ask.js';
 
 const ROLE = ['Lead', 'Swap', 'Closer'], SRC = { tested: 'Practice-tested', curated: 'PvPoke pick', solver: 'Solver', box: 'From your box', mine: 'Added by you' };
@@ -15,7 +16,7 @@ let root, tick;
 
 export default {
   async show(el, arg) {
-    root = el; const { cur } = rotationsNow(), live = cur?.formats.filter(f => DB.formats.has(f)) || [];
+    root = el; if (store.box.length) evalBox(); /* so a Pokémon that's finished for one league isn't offered for another */ const { cur } = rotationsNow(), live = cur?.formats.filter(f => DB.formats.has(f)) || [];
     if (arg === 'saved') S.mode = 'saved'; if (arg === 'raids' || arg?.startsWith('raid~')) S.mode = 'raids'; if (arg === 'box') S.mode = 'box';
     let ask = null; const boss = arg?.startsWith('raid~') ? arg.slice(5) : null; if (!boss && arg?.includes('~')) { const [f, l] = arg.split('~'); arg = f; ask = l.split(',').filter(i => DB.sp.has(i)); if (/saved|raids/.test(S.mode)) S.mode = 'top'; S.list = false; } // a link to one team: #battle-format~a,b,c
     const want = DB.formats.has(arg) ? arg : S.id && DB.formats.has(S.id) ? S.id : DB.formats.has(store.settings.lastFmt) && live.includes(store.settings.lastFmt) ? store.settings.lastFmt : live[0] || 'all-1500';
@@ -179,7 +180,7 @@ export function openTeam(t0, F) {
         ${sc.threats.length ? `<div class="kv"><span>${sc.holes ? 'Hardest opponents' : 'Closest calls'}</span><span>${sc.threats.slice(0, 5).map(x => esc(full(x.id))).join(', ')}</span></div>` : ''}<div class="kv"><span>Easiest opponents</span><span>${sc.wins.slice(0, 5).map(x => esc(full(x.id))).join(', ')}</span></div></div>` : ''}
       <div class="sec"><h2>Movesets</h2><span>★ needs an Elite TM</span></div>${t.m.map((m, k) => { const x = o.m[k]; return `<div class="panel"><div class="row" style="margin-bottom:10px">${orb(m.id)}<div class="grow"><b>${nm(m.id)}</b><div class="sm mut">${ROLE[k]}</div></div>${hasBox ? `<span class="tag ${x.st === 'ready' ? 'g' : x.st === 'build' ? 'y' : 'r'}">${x.st === 'ready' ? 'Ready' : x.st === 'build' ? 'Buildable' : 'Missing'}</span>` : ''}</div>
         <div class="moves" data-cm="${k}">${m.mv.map(v => moveRow(m.id, v)).join('')}</div>
-        ${x.e ? `<hr><p class="sm">Yours: CP <b class="num">${x.e.cp}</b> ${esc(full(specId(x.e)))}, ${x.e.iv.join('/')}, IV rank <b class="num">${n0(x.rk.rank)}</b>.${x.st === 'build' ? ` ${x.steps ? `Evolve${x.ev.known && x.ev.candy ? ` (${x.ev.candy} candy${x.ev.notes.length ? ', ' + esc(x.ev.notes.join(', ')) : ''})` : ''}, then p` : 'P'}ower up to CP ${n0(x.rk.cp)}: ${n0(x.cost.dust)} dust, ${n0(x.cost.candy)} candy${x.cost.xl ? `, ${x.cost.xl} XL` : ''}.` : ''}${sp(m.id).mega ? ' Needs Mega Energy.' : ''}${mvFix(x.e, m.mv)}${x.unknownDate ? ' Check its catch date: this cup needs one from this season.' : ''}</p>` : hasBox && x.over ? `<hr><p class="sm mut">Your CP ${x.over.cp} ${esc(name(x.over.id))} is over the cap or outside the cup’s rules.</p>` : ''}</div>`; }).join('')}
+        ${x.e ? `<hr><p class="sm">Yours: CP <b class="num">${x.e.cp}</b> ${esc(full(specId(x.e)))}, ${x.e.iv.join('/')}, IV rank <b class="num">${n0(x.rk.rank)}</b>.${x.busy ? ` <span class="warn">It’s finished for ${esc(x.busy)}, so powering it up would spoil it there. Build another one.</span>` : ''}${x.st === 'build' ? ` ${x.steps ? `Evolve${x.ev.known && x.ev.candy ? ` (${x.ev.candy} candy${x.ev.notes.length ? ', ' + esc(x.ev.notes.join(', ')) : ''})` : ''}, then p` : 'P'}ower up to CP ${n0(x.rk.cp)}: ${n0(x.cost.dust)} dust, ${n0(x.cost.candy)} candy${x.cost.xl ? `, ${x.cost.xl} XL` : ''}.` : ''}${sp(m.id).mega ? ' Needs Mega Energy.' : ''}${mvFix(x.e, m.mv)}${x.unknownDate ? ' Check its catch date: this cup needs one from this season.' : ''}</p>` : hasBox && x.over ? `<hr><p class="sm mut">Your CP ${x.over.cp} ${esc(name(x.over.id))} is over the cap or outside the cup’s rules.</p>` : ''}</div>`; }).join('')}
       <div id="sw"></div>
       ${sv ? `<div class="panel"><h3>Your record</h3>${rec(sv).replace('margin:-8px 16px 18px', 'margin:0 0 14px')}<label class="f">Status<select id="ss">${[['try', 'To try'], ['trying', 'Trying'], ['keeper', 'Keeper'], ['dropped', 'Dropped']].map(([k, l]) => `<option value="${k}" ${sv.st === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label><label class="f" style="margin:0">Notes<textarea id="nt" placeholder="How it plays, what to do on a bad lead">${esc(sv.notes || '')}</textarea></label></div>` : ''}
       <div class="pad" style="display:grid;gap:10px">${owned.length ? `<button class="btn" id="cs">Copy in-game search for ${owned.length === 3 ? 'my three' : `the ${owned.length} I own`}</button>` : ''}<button class="btn" id="sh">Share team</button><a class="btn" target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=${encodeURIComponent(`pokemon go ${F.info.name} ${ids.map(name).join(' ')} team`)}">Find videos of this team</a></div>`;

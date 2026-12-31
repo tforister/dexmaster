@@ -5,7 +5,7 @@ let warned = false;
 import { DB } from './db.js';
 export const store = {
   box: get('box', []), teams: get('teams', []), log: get('log', []), rating: get('rating', []), card: get('card', null), scan: get('scan', null), candy: get('candy', {}), party: get('party', []), chat: get('chat', []), mem: get('mem', []), ai: Object.assign({ by: 'claude', key: '', gkey: '', model: 'claude-haiku-5-5', cap: 5, m: '', usd: 0 }, (a => { if (!a.by) delete a.model; return a; })(get('ai', {}))), // 5.2 saved a pricier default model
-  settings: Object.assign({ theme: 'light', maxLv: 50, protect: true, shiny: true, lastFmt: null, lastBackup: 0, dust: null, talk: false, batches: {}, keepOnly: true, tags: [], rareC: null, rareX: null }, get('settings', {})),
+  settings: Object.assign({ theme: 'light', maxLv: 50, protect: true, shiny: true, lastFmt: null, lastBackup: 0, dust: null, talk: false, batches: {}, keepOnly: true, tags: [], rareC: null, rareX: null, apart: true }, get('settings', {})),
   onfull: null,
   save(...keys) {
     for (const k of keys) try { localStorage.setItem(K + k, JSON.stringify(this[k])); } catch { if (!warned) { warned = true; this.onfull?.(); } }

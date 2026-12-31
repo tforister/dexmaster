@@ -1,7 +1,7 @@
 // CP, level, IV-rank and power-up cost maths. Pure functions: used by the app, the tests and the data build.
 export const CPM = [0.0939999967813491,0.135137430784308,0.166397869586944,0.192650914456886,0.215732470154762,0.236572655026622,0.255720049142837,0.273530381100769,0.290249884128570,0.306057381335773,0.321087598800659,0.335445032295077,0.349212676286697,0.362457748778790,0.375235587358474,0.387592411085168,0.399567276239395,0.411193549517250,0.422500014305114,0.432926413410414,0.443107545375824,0.453059953871985,0.462798386812210,0.472336077786704,0.481684952974319,0.490855810259008,0.499858438968658,0.508701756943992,0.517393946647644,0.525942508771329,0.534354329109191,0.542635762230353,0.550792694091796,0.558830599438087,0.566754519939422,0.574569148039264,0.582278907299041,0.589887911977272,0.597400009632110,0.604823657502073,0.612157285213470,0.619404110566050,0.626567125320434,0.633649181622743,0.640652954578399,0.647580963301656,0.654435634613037,0.661219263506722,0.667934000492096,0.674581899290818,0.681164920330047,0.687684905887771,0.694143652915954,0.700542893277978,0.706884205341339,0.713169102333341,0.719399094581604,0.725575616972598,0.731700003147125,0.734741011137376,0.737769484519958,0.740785574597326,0.743789434432983,0.746781208702482,0.749761044979095,0.752729105305821,0.755685508251190,0.758630366519684,0.761563837528228,0.764486065255226,0.767397165298461,0.770297273971590,0.773186504840850,0.776064945942412,0.778932750225067,0.781790064808426,0.784636974334716,0.787473583646825,0.790300011634826,0.792803950958807,0.795300006866455,0.797803921486970,0.800300002098083,0.802803892322847,0.805299997329711,0.807803863460723,0.810299992561340,0.812803834895026,0.815299987792968,0.817803806620319,0.820299983024597,0.822803778631297,0.825299978256225,0.827803750922782,0.830299973487854,0.832803753381377,0.835300028324127,0.837803755931569,0.840300023555755,0.842803729034748,0.845300018787384];
 export const LEAGUES = [
-  { key: 'L', cp: 500, name: 'Little', sym: 'ⓛ', short: 'LL' },
+  { key: 'L', cp: 500, name: 'Little', sym: 'Ⓛ', short: 'LL' },
   { key: 'G', cp: 1500, name: 'Great', sym: 'Ⓖ', short: 'GL' },
   { key: 'U', cp: 2500, name: 'Ultra', sym: 'Ⓤ', short: 'UL' },
   { key: 'M', cp: 10000, name: 'Master', sym: '★', short: 'ML' }
@@ -49,20 +49,12 @@ function table(b, cap, max) {
   const k = `${b.atk},${b.def},${b.hp},${cap},${max}`;
   let t = tables.get(k);
   if (t) return t;
-  const prod = new Float64Array(4096);
-  const sq = []; for (let i = 0; i < 16; i++) sq.push([Math.sqrt(b.def + i), Math.sqrt(b.hp + i)]);
-  const top = idx(max);
-  for (let a = 0; a < 16; a++) for (let d = 0; d < 16; d++) for (let s = 0; s < 16; s++) {
-    let i = top;
-    if (cap < 10000) {
-      const f = (b.atk + a) * sq[d][0] * sq[s][1] / 10; let lo = 0, hi = top;
-      while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (Math.floor(f * CPM[mid] * CPM[mid]) <= cap) lo = mid; else hi = mid - 1; }
-      i = lo;
-    }
-    const m = CPM[i];
-    prod[a * 256 + d * 16 + s] = (b.atk + a) * m * (b.def + d) * m * Math.max(10, Math.floor((b.hp + s) * m));
+  const prod = new Float64Array(4096), top = idx(max), D = [], H = []; let best = 0; for (let i = 0; i < 16; i++) { D.push(Math.sqrt(b.def + i)); H.push(Math.sqrt(b.hp + i)); }
+  for (let a = 0; a < 16; a++) for (let d = 0; d < 16; d++) {
+    let i = top; const g = (b.atk + a) * D[d]; // more HP never means a higher level, so the search only ever walks down
+    for (let s = 0; s < 16; s++) { if (cap < 10000) { const f = g * H[s] / 10; while (i > 0 && Math.floor(f * CPM[i] * CPM[i]) > cap) i--; } const m = CPM[i], v = (b.atk + a) * m * (b.def + d) * m * Math.max(10, Math.floor((b.hp + s) * m)); prod[a * 256 + d * 16 + s] = v; if (v > best) best = v; }
   }
-  t = { sorted: prod.sort() };
+  t = { prod, best };
   if (tables.size > 900) tables.clear(); // about 30 MB
   tables.set(k, t);
   return t;
@@ -70,11 +62,13 @@ function table(b, cap, max) {
 const product = (b, iv, lvl) => { const m = cpmAt(lvl); return (b.atk + iv[0]) * m * (b.def + iv[1]) * m * Math.max(10, Math.floor((b.hp + iv[2]) * m)); };
 /* PvP IV rank: 1 is best of 4,096. pct is stat product compared with rank 1. */
 export function ivRank(b, iv, cap, max = 50) {
-  const level = bestLevel(b, iv, cap, max), a = table(b, cap, max).sorted, v = product(b, iv, level);
-  let lo = 0, hi = 4096;
-  while (lo < hi) { const m = (lo + hi) >> 1; if (a[m] <= v) lo = m + 1; else hi = m; }
-  return { rank: 4096 - lo + 1, pct: v / a[4095] * 100, level, cp: cpAt(b, iv, level) };
+  const level = bestLevel(b, iv, cap, max), { prod, best } = table(b, cap, max), v = product(b, iv, level);
+  let n = 1; for (let i = 0; i < 4096; i++) if (prod[i] > v) n++;
+  return { rank: n, pct: v / best * 100, level, cp: cpAt(b, iv, level) };
 }
+/* The same rank the way Poké Genie shows it: the share of all 4,096 IV spreads that aren't better. Rank 226 is 94.5%. */
+export const beats = rank => Math.round((1 - (rank - 1) / 4096) * 1e4) / 100;
+export const cut = v => v >= 100 ? '100' : (Math.floor(v * 10 + 1e-6) / 10).toFixed(1); // one decimal, never rounded up, as Poké Genie writes it
 export function topIvs(b, cap, n = 10, max = 50) {
   const all = Array.from({ length: 4096 }, (_, i) => { const iv = [i >> 8, (i >> 4) & 15, i & 15]; return [product(b, iv, bestLevel(b, iv, cap, max)), iv]; });
   return all.sort((x, y) => y[0] - x[0]).slice(0, n).map(([, iv]) => ({ iv, ...ivRank(b, iv, cap, max) }));
@@ -93,9 +87,9 @@ export function powerCost(from, to, kind = 'normal', lucky = false) {
   }
   return { dust, candy, xl };
 }
-/* 12-character in-game nickname, e.g. "Galvantu Ⓖ99": the name is cut, never the league tag. */
-export function nickname(name, cap, pct) {
-  const tail = ' ' + leagueByCp(cap).sym + Math.round(pct);
+/* In-game nickname in the style Poké Genie uses, such as “TyphlosⒼ94.5”. Names hold 12 characters: the species is cut, never the league or number. */
+export function nickname(name, cap, share) {
+  const tail = leagueByCp(cap).sym + cut(share);
   return name.replace(/\s*\(.*?\)/g, '').slice(0, 12 - [...tail].length).trimEnd() + tail;
 }
 

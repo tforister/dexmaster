@@ -1,19 +1,23 @@
 // Collection logic: identify species, value every Pokémon, match teams to what you own, build safe search strings.
 import { DB, sp, plain, megaBase, name, bare } from './db.js';
-import { cpAt, hpAt, levelsFor, ivRank, powerCost, LEAGUES } from './calc.js';
+import { cpAt, hpAt, levelsFor, ivRank, powerCost, LEAGUES, beats, cut } from './calc.js';
 
 export const specId = e => e.sh === 1 && DB.sp.has(e.id + '_shadow') ? e.id + '_shadow' : e.id;
 const kind = e => ['normal', 'shadow', 'purified'][e.sh || 0];
 
 /* This species and everything it can evolve into (released only). */
 const lines = new Map();
+/* Some evolutions are listed under a form that has no entry of its own: Toxel's Toxtricity (Amped) is filed as Toxtricity. */
+const real = k => { const b = plain(k); if (sp(b)?.released) return b; const c = b.split('_')[0]; return sp(c)?.released && !sp(c).family?.evolutions?.length && c !== b ? c : sp(b) ? b : null; };
+/* Evolutions that are in the data but not in the game's rankings yet. A good base Pokémon could be wanted once they arrive. */
+export function later(id) { const out = []; for (const { id: i, path } of line(id)) for (const k of new Set([...(sp(i).family?.evolutions || []), ...Object.keys(DB.evo[i] || {})])) { const b = plain(k); if (sp(b) && !sp(b).released && !sp(b).mega && !sp(b).dup && real(k) === b && !out.some(o => o.id === b)) out.push({ id: b, path: [...path, b] }); } return out; }
 export function line(id) {
   if (lines.has(id)) return lines.get(id);
   const out = [], walk = (i, path) => {
     if (!sp(i) || out.some(o => o.id === i)) return;
     if (i === id || sp(i).released) out.push({ id: i, path });
     const kids = new Set([...(sp(i).family?.evolutions || []), ...Object.keys(DB.evo[i] || {})]);
-    for (const k of kids) { const b = plain(k); if (sp(b) && !sp(b).mega) walk(b, [...path, b]); }
+    for (const k of kids) { const b = real(k); if (b && !sp(b).mega) walk(b, [...path, b]); }
   };
   walk(id, []); lines.set(id, out); return out;
 }
@@ -60,10 +64,27 @@ export function fromPokeGenie(rows) {
     if (iso) e.cd = iso[0]; else if (d) e.cd = `${d[3].length === 2 ? '20' + d[3] : d[3]}-${d[1].padStart(2, '0')}-${d[2].padStart(2, '0')}`;
     const mv = [moveByName(r['Quick Move']), moveByName(r['Charge Move']), moveByName(r['Charge Move 2'])]; if (mv[0] || mv[1]) e.mv = mv;
     if (r.Favorite && r.Favorite !== '0') e.fav = r.Favorite;
+    /* The league this one is marked for, and what it should become there. */
+    const L = (r['Marked for PvP use'] || '').trim()[0]; if (/^[LGUM]$/.test(L)) { const f = markForm(e, r[`Name (${L})`] || r.Name, r[`Form (${L})`], r.Gender === '♀'); e.lb = f ? [L, f] : [L]; }
     out.push(e);
   }
   return { out, bad };
 }
+const plainName = s => (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’'.:]/g, '').replace(/♀/g, 'f').replace(/♂/g, 'm').replace(/[^a-z0-9]/g, '');
+/* Which of its evolutions carries this name and form? */
+export function markForm(e, nm, form, girl) {
+  const w = plainName(nm).replace(/^nidoranf$/, 'nidoranfemale').replace(/^nidoranm$/, 'nidoranmale'); if (!w) return null; const l = [...line(e.id), ...later(e.id)].map(x => x.id).filter(i => plainName(bare(i)) === w || plainName(sp(i).speciesName) === w), f = (form || '').toLowerCase().split(/[^a-z0-9]+/).filter(x => x && x !== 'normal').map(x => REG[x] || x);
+  const she = i => /_female$/.test(i) === !!girl; return l.sort((a, b) => f.filter(x => b.includes(x)).length - f.filter(x => a.includes(x)).length || she(b) - she(a) || a.length - b.length)[0] || null;
+}
+/* The same mark read from its name in the game: { l, n, nm } is the letter, the number after it and the letters before it.
+   Poké Genie's number is how many of the 4,096 IV spreads it beats; this app's is the share of the best stat product. */
+export function markFromName(e, k) {
+  if (!k) return null; const w = plainName(k.nm), l = line(e.id).flatMap(({ id }) => { const n = plainName(bare(id)), nm = w.length > 2 && (n.startsWith(w) || w.startsWith(n.slice(0, Math.max(4, w.length - 1)))); return Object.entries({ L: 500, G: 1500, U: 2500, M: 10000 }).map(([L, cp]) => { const r = ivRank(sp(id).baseStats, e.iv, cp, 51); return { id, L, nm, off: k.n == null ? 9 : Math.min(k.n % 1 ? Math.abs(+cut(beats(r.rank)) - k.n) : 9, Math.abs(beats(r.rank) - k.n), Math.abs(r.pct - k.n)) }; }); }).sort((a, b) => a.off - b.off);
+  const own = l.filter(x => x.L === k.l), sure = l.filter(x => x.off < .11 && x.nm), c = own.find(x => x.nm && x.off < .6) || (sure.length && new Set(sure.map(x => x.L)).size === 1 ? sure[0] : null) || own.find(x => x.nm) || own.find(x => x.off < .1); return c ? [c.L, c.id] : k.l ? [k.l] : null;
+}
+/* Who holds which job right now, filled in by evaluate(): entry id -> { cp, sid, where, built }. Keeps a Pokémon that's
+   finished for one league from being offered as the one to power up for another. */
+export const onDuty = new Map();
 export function guessLevel(id, iv, cp) { let b = 1, d = 1e9; for (let l = 1; l <= 51; l += .5) { const x = Math.abs(cpAt(sp(id).baseStats, iv, l) - cp); if (x < d) { d = x; b = l; } } return b; }
 export const sameMon = (a, b) => a.id === b.id && (a.sh || 0) === (b.sh || 0) && a.iv.join() === b.iv.join();
 
@@ -99,9 +120,9 @@ export function own(box, sid, fmt, maxLv = 50) {
     if (r.caughtFrom && e.cd && (e.cd < r.caughtFrom || e.cd > r.caughtTo)) { elsewhere = e; continue; }
     const base = sp(target).baseStats, rk = ivRank(mega ? p.baseStats : base, e.iv, cp, maxLv), steps = l.path.length;
     if (!mega && rk.level < e.lv) { elsewhere ||= e; continue; }
-    const lvl = mega ? Math.min(e.lv, rk.level) : e.lv, short = Math.max(0, rk.level - lvl), cost = powerCost(e.lv, Math.min(50, Math.max(e.lv, rk.level)), kind(e), !!e.lk), ev = evoCost(e.id, l.path);
-    const ready = !steps && short <= 1, q = (ready ? 1000 : 0) - (ready ? 0 : cost.dust / 4000) + rk.pct * 3 - steps * 4;
-    if (!best || q > best.q) best = { q, st: ready ? 'ready' : 'build', e, rk, cost: { ...cost, candy: cost.candy + ev.candy }, steps, ev, unknownDate: !!(r.caughtFrom && !e.cd) };
+    const duty = onDuty.get(e.u), away = duty && duty.cp !== cp ? duty : null, lvl = mega ? Math.min(e.lv, rk.level) : e.lv, short = Math.max(0, rk.level - lvl), cost = powerCost(e.lv, Math.min(50, Math.max(e.lv, rk.level)), kind(e), !!e.lk), ev = evoCost(e.id, l.path);
+    const ready = !steps && short <= 1, q = (ready ? 1000 : 0) - (ready ? 0 : cost.dust / 4000) + rk.pct * 3 - steps * 4 + (duty && !away && duty.sid === sid ? 40 : 0) - (away ? (away.built ? 900 : 60) : 0);
+    if (!best || q > best.q) best = { q, st: ready ? 'ready' : 'build', e, rk, cost: { ...cost, candy: cost.candy + ev.candy }, steps, ev, unknownDate: !!(r.caughtFrom && !e.cd), busy: away?.built && !(ready) ? away.where : null };
   }
   return best || { st: 'none', over: elsewhere };
 }
@@ -158,7 +179,7 @@ export function detectMaxLevel(rows, list) {
   let best = 50, bs = -1;
   for (const mx of [50, 51, 40]) {
     let ok = 0, n = 0;
-    for (let i = 0; i < rows.length && n < 250; i++) { const r = rows[i], e = list[i]; if (!e || r['Name (G)'] !== r.Name || !+r['Rank # (G)']) continue; n++; if (ivRank(sp(e.id).baseStats, e.iv, 1500, mx).rank === +r['Rank # (G)']) ok++; }
+    for (let i = 0; i < rows.length && n < 1200; i++) { const r = rows[i], e = list[i]; if (!e || !e.lb?.[1]) continue; const L = e.lb[0], want = +r[`Rank # (${L})`]; if (!want) continue; n++; if (Math.abs(ivRank(sp(e.lb[1]).baseStats, e.iv, { L: 500, G: 1500, U: 2500, M: 10000 }[L], mx).rank - want) < 2) ok++; }
     if (n > 5 && ok > bs) { bs = ok; best = mx; }
   }
   return best;

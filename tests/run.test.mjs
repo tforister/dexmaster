@@ -1,6 +1,6 @@
 import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs';
 import * as S from '../js/scan.js'; import * as GS from '../js/gesture.js';
-import { loadEngine } from '../scripts/engine-node.mjs'; import * as D from '../js/db.js'; import * as B from '../js/boxlogic.js'; import * as C from '../js/calc.js'; import * as T from '../js/team.js';
+import { loadEngine } from '../scripts/engine-node.mjs'; import * as D from '../js/db.js'; import * as B from '../js/boxlogic.js'; import * as C from '../js/calc.js'; import * as T from '../js/team.js'; import { audit, randomBox } from './audit.mjs';
 const root = new URL('..', import.meta.url), J = f => JSON.parse(fs.readFileSync(new URL('data/' + f, root)));
 D.index(J('core.json')); D.DB.ranks = J('ranks.json'); D.DB.uses = J('uses.json'); const season = J('season.json'); season.formats.forEach(f => D.DB.formats.set(f.id, f)); D.DB.season = season;
 
@@ -14,7 +14,7 @@ test('CP, level and cost maths', () => {
   assert.equal(C.levelsFor(b, [1, 15, 15], 575, 85).length, 1);
   assert.deepEqual(C.powerCost(1, 40), { dust: 270000, candy: 304, xl: 0 }); assert.deepEqual(C.powerCost(40, 50), { dust: 250000, candy: 0, xl: 296 });
   const az = D.sp('azumarill').baseStats; assert.equal(C.topIvs(az, 1500, 1)[0].rank, 1); assert.ok(C.cpAt(az, [0, 15, 15], C.bestLevel(az, [0, 15, 15], 1500)) <= 1500);
-  assert.ok([...C.nickname('Galvantula', 1500, 97)].length <= 12); assert.equal(C.nickname('Galvantula', 1500, 97), 'Galvantu Ⓖ97');
+  assert.equal(C.beats(226), 94.51); assert.equal(C.beats(1), 100); assert.equal(C.nickname('Quilava', 1500, C.beats(27)), 'QuilavaⒼ99.3'); assert.equal(C.nickname('Typhlosion', 1500, C.beats(226)), 'TyphlosⒼ94.5'); assert.equal([...C.nickname('Galvantula', 2500, 100)].length, 12);
 });
 test('Poké Genie import, forms and shadows', () => {
   const csv = 'Index,Name,Form,Pokemon Number,Gender,CP,HP,Atk IV,Def IV,Sta IV,IV Avg,Level Min,Lucky,Shadow/Purified,Favorite,Catch Date\n1,"Charmander","",4,,575,85,1,15,15,68.9,23,0,0,4,3/18/2026\n2,Rattata,Alola,19,,142,42,0,15,12,60,9,1,1,4,2026-12-05\n3,Nope,,99999,,10,10,1,1,1,1,1,0,0,0,';
@@ -162,8 +162,36 @@ test('Ask: follow-up buttons, and only teams the answer really names get a link'
   const t = [{ f: 'all-1500', ids: ['stunfisk_galarian', 'rillaboom', 'aromatisse'] }, { f: 'all-1500', ids: ['azumarill', 'medicham', 'stunfisk'] }]; assert.deepEqual(A.named('Try **Galarian Stunfisk, Rillaboom and Aromatisse**.', t), [t[0]]); assert.deepEqual(A.named('Rillaboom is great', t), []);
 });
 test('keep or transfer: a second copy with different attacks is kept, and told which ones', () => {
-  const box = [mon('a', 'corviknight', [0, 15, 14], 20), mon('b', 'corviknight', [1, 14, 15], 20), mon('c', 'corviknight', [15, 2, 3], 20), mon('d', 'corviknight', [14, 3, 1], 20)], { res } = B.evaluate(box), l = box.map(e => res.get(e.u)), second = l.filter(r => r.job?.second);
-  assert.equal(second.length, 1); assert.match(second[0].why, /different attacks/); assert.equal(second[0].job.where, 'Mountain Cup'); const first = l.find(r => r.job?.where === 'Great League'); assert.ok(first && first.job.mv.join() !== second[0].job.mv.join()); assert.ok(l.some(r => r.v === 'move'));
+  const box = [mon('a', 'corviknight', [0, 15, 14], 20), mon('b', 'corviknight', [1, 14, 15], 20), mon('c', 'corviknight', [15, 2, 3], 20), mon('d', 'corviknight', [14, 3, 1], 20)]; box[3].mv = ['STEEL_WING', 'SKY_ATTACK', undefined]; const { res } = B.evaluate(box), l = box.map(e => res.get(e.u)), second = l.filter(r => r.job?.second);
+  assert.equal(second.length, 1); assert.match(second[0].why, /different attacks/); assert.equal(second[0].job.where, 'Mountain Cup'); const first = l.find(r => r.job?.where === 'Great League'); assert.ok(first && first.job.mv.join() !== second[0].job.mv.join()); assert.equal(res.get('d').v, 'move');
+});
+test('keep or transfer: an independent check finds nothing wrongly listed, in 40 random boxes', () => {
+  let moved = 0, seen = 0;
+  for (let n = 1; n <= 40; n++) {
+    const box = randomBox(n);
+    const { res } = B.evaluate(box), bad = audit(box, res); assert.deepEqual(bad, [], `box ${n}`); moved += [...res.values()].filter(x => x.v === 'move').length; seen += box.length;
+  }
+  assert.ok(moved > seen * .15, `${moved} of ${seen} suggested`); // it still has to clear things out
+});
+test('keep or transfer: a finished Pokémon keeps its league, and marks are honoured until something better comes along', () => {
+  const box = [mon('gl', 'dragonite', [2, 14, 14], 14.5), mon('spare', 'dragonair', [2, 11, 13], 12)]; box[0].lb = ['G', 'dragonite']; box[1].lb = ['U', 'dragonite']; let { res } = B.evaluate(box); assert.notEqual(res.get('spare').v, 'move'); assert.ok(!/CP 14\d\d/.test(res.get('spare').why)); assert.equal(res.get('gl').fin.cp, 1500);
+  const c = [mon('mine', 'cyndaquil', [1, 11, 12], 16), mon('built', 'typhlosion', [6, 15, 14], 33)]; c[0].lb = ['G', 'typhlosion']; res = B.evaluate(c).res; assert.equal(res.get('mine').v, 'keep'); assert.match(res.get('mine').why, /as you marked it/);
+  c.push(...[[0, 15, 15], [0, 15, 14], [0, 14, 15], [1, 15, 15], [0, 14, 14], [1, 15, 14]].map((iv, i) => mon('n' + i, 'cyndaquil', iv, 8))); res = B.evaluate(c).res; assert.equal(res.get('mine').v, 'move'); assert.match(res.get('mine').why, /You marked it for Great League as Typhlosion\..*is better/);
+});
+test('Shinies and Shadows are collections of their own', () => {
+  const m = (u, iv, x = {}) => ({ ...mon(u, 'caterpie', iv, 9), ...x }), box = [m('a', [0, 15, 15]), m('b', [9, 3, 2]), m('s1', [2, 3, 4], { sy: 1 }), m('s2', [9, 9, 9], { sy: 1 }), m('h1', [1, 2, 3], { sh: 1 }), m('h2', [12, 12, 12], { sh: 1 })], { res } = B.evaluate(box), v = u => res.get(u).v;
+  assert.equal(v('s2'), 'keep'); assert.equal(v('s1'), 'look'); assert.match(res.get('s1').why, /shiny/); assert.equal(v('h2'), 'keep'); assert.equal(v('h1'), 'move'); assert.ok(v('a') !== 'move' || v('b') !== 'move', 'a shiny never makes the regular ones spare');
+});
+test('the box table has Poké Genie’s columns and numbers, for every league', async () => {
+  const A = await import('../js/assess.js'), box = [{ ...mon('a', 'cyndaquil', [1, 11, 12], 16), lb: ['G', 'typhlosion'], cd: '2026-03-24' }, mon('b', 'rattata_alolan', [1, 14, 12], 8, 1)], csv = A.toCSV(box, B.evaluate(box), 50), [r, s] = B.parseCSV(csv);
+  assert.equal(r['Rank % (G)'], '94.51%'); assert.equal(r['Rank # (G)'], '226'); assert.equal(r['Stat Prod (G)'], '97.47%'); assert.equal(r['Dust Cost (G)'], '15100'); assert.equal(r['Candy Cost (G)'], '139'); assert.equal(r['Name (G)'], 'Typhlosion'); assert.equal(r['Rank # (U)'], '44'); assert.ok(+r['Rank # (L)'] > 0 && +r['Rank # (M)'] > 0); assert.equal(r['Marked for PvP use'], 'G'); assert.equal(r['Catch Date'], '3/24/2026');
+  assert.equal(s.Form, 'Alola'); assert.equal(s['Shadow/Purified'], '1'); assert.equal(s['Name (G)'], 'Raticate'); assert.equal(s['Rank # (G)'], '73'); const back = B.fromPokeGenie(B.parseCSV(csv)); assert.equal(back.bad.length, 0); assert.deepEqual(back.out[0].lb, ['G', 'typhlosion']); assert.equal(back.out[1].id, 'rattata_alolan');
+});
+test('a league written in the name is understood, and the number settles a misread letter', () => {
+  const e = { id: 'cyndaquil', iv: [1, 11, 12] }; assert.deepEqual(B.markFromName(e, { l: 'G', n: 94.5, nm: 'Typhlos' }), ['G', 'typhlosion']); assert.deepEqual(B.markFromName(e, { l: null, n: 94.5, nm: 'Typhlos' }), ['G', 'typhlosion']); assert.deepEqual(B.markFromName({ id: 'cyndaquil', iv: [0, 11, 14] }, { l: 'U', n: 99.4, nm: 'Typhlos' }), ['U', 'typhlosion']); assert.deepEqual(B.markFromName({ id: 'cyndaquil', iv: [2, 12, 13] }, { l: 'G', n: 97.1, nm: 'Quilava' }), ['G', 'quilava']); assert.equal(B.markFromName(e, null), null); assert.equal(B.markFromName(e, { l: null, n: 12.3, nm: 'Bob' }), null);
+});
+test('Poké Genie: league marks come along, with the form', () => {
+  const csv = 'Index,Name,Form,Pokemon Number,Gender,CP,HP,Atk IV,Def IV,Sta IV,Lucky,Shadow/Purified,Favorite,Catch Date,Rank # (G),Name (G),Form (G),Rank # (U),Name (U),Form (U),Marked for PvP use\n1,Cyndaquil,,155,,388,69,1,11,12,0,0,4,3/24/2026,226,Typhlosion,Normal,,,,G\n2,Flabébé,,669,,' + C.cpAt(D.sp('flabebe').baseStats, [1, 2, 3], 10) + ',' + C.hpAt(D.sp('flabebe').baseStats, [1, 2, 3], 10) + ',1,2,3,0,0,4,3/24/2026,,,,9,Florges,,U\n', { out } = B.fromPokeGenie(B.parseCSV(csv)); assert.deepEqual(out.map(e => e.lb), [['G', 'typhlosion'], ['U', 'florges']]);
 });
 test('keep or transfer: tags, marks and only copies are safe, and a reason is always given', () => {
   const box = [mon('a', 'caterpie', [9, 1, 9], 9), mon('b', 'caterpie', [9, 2, 9], 8), mon('c', 'caterpie', [9, 3, 9], 7), mon('d', 'zubat', [3, 4, 5], 6)]; box[1].tg = ['Costume']; box[2].tg = ['Battle'];

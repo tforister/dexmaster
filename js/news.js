@@ -1,6 +1,13 @@
 // What's new, shown once after an update. Newest first. go: the screen that has it.
-export const VERSION = '5.5';
+export const VERSION = '5.6';
 export const NEWS = [
+  { v: '5.6', items: [
+    ['Clean up, rebuilt', 'A Pokémon is only listed when a copy you’re keeping is at least as good for every league, cup and evolution. Tap one to see the proof.', '#box-clean', 'Box, Clean up'],
+    ['Your league marks count', 'A mark such as “Typhlosion for Great League” is a job to fill. The best copy stays until something better comes along. Load your Poké Genie file once more to add them.', '#add-import', 'Add, Import'],
+    ['Every Pokémon rated like Poké Genie', 'The percentage, rank and cost for every league and evolution, worked out from each scan. Export it all as a table.', '#box', 'Box, Export table'],
+    ['Names are read too', 'Scans pick up the league and number in names like TyphlosⒼ94.5. You can also set a mark yourself in Edit.', '#add-scan', 'Add, Scan'],
+    ['Shinies and Shadows are their own collections', 'They’re only compared with each other, and the best of each species stays.', '#more-settings', 'Tools, Settings']
+  ] },
   { v: '5.5', items: [
     ['Raid teams from your own Pokémon', 'Your best six for any boss, what to change first, and a search to find them in the game.', '#battle-raids', 'Battle, Raids'],
     ['Smarter keep or transfer', 'Checks every league, cup and raid type, and keeps a second copy when it needs different attacks.', '#box-clean', 'Box, Clean up'],

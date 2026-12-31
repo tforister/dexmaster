@@ -1,1 +1,1 @@
-{ "name": "dexmaster", "version": "5.5.0", "private": true, "type": "module", "engines": { "node": ">=22" }, "scripts": { "data": "node scripts/build-data.mjs", "art": "node scripts/build-art.mjs", "test": "node --test tests/run.test.mjs", "start": "python3 -m http.server 8123" } }
+{ "name": "dexmaster", "version": "5.6.0", "private": true, "type": "module", "engines": { "node": ">=22" }, "scripts": { "data": "node scripts/build-data.mjs", "art": "node scripts/build-art.mjs", "test": "node --test tests/run.test.mjs", "start": "python3 -m http.server 8123" } }

@@ -164,7 +164,7 @@ async function engine() {
     const w = await Tesseract.createWorker('eng', 1, { workerPath: base + 'worker.min.js', corePath: base, langPath: base.replace(/\/$/, ''), workerBlobURL: false, gzip: true });
     let mode = ''; const run = async (m, psm, list, c) => { if (mode !== m) { await w.setParameters({ tessedit_pageseg_mode: psm, tessedit_char_whitelist: list }); mode = m; } const t = (await w.recognize(c)).data.text; c.width = c.height = 0; return t; }; // iPhones cap canvas memory, so each one is let go
     return {
-      num: c => run('n', '7', 'CPHcp0123456789/ ', c), commas: c => run('k', '7', '0123456789,', c), word: c => run('w', '7', '', c), block: c => run('b', '6', '', c),
+      num: c => run('n', '7', 'CPHcp0123456789/ ', c), dots: c => run('o', '7', '0123456789.', c), commas: c => run('k', '7', '0123456789,', c), word: c => run('w', '7', '', c), block: c => run('b', '6', '', c),
       digits: async c => (await run('d', '7', '0123456789', c)).replace(/\D/g, '')
     };
   })().catch(e => { eng = null; throw e; });
@@ -264,6 +264,26 @@ async function readMoves(src, small, tab, ids, im = small) {
   const E = await engine(), k = src.width / small.width, W = src.width, r = moveRows(im, tab.y), names = []; for (const c of r.rows.slice(0, 3)) names.push(await E.word(crop(src, W * .136, c * k - W * .031, W * .52, W * .062, dark, 64)));
   const mv = names.map((n, i) => matchMove(n, ids, i === 0, r.tint[i])); return { mv: mv.length ? [mv[0], mv[1], mv[2]].map(x => x || undefined) : null, raw: names, shadow: r.shadow || mv.includes('FRUSTRATION'), purified: mv.includes('RETURN'), end: r.end, n: r.rows.length };
 }
+/* ---------- the league someone put in its name, such as “Typhlos Ⓖ 94.5” ---------- */
+/* Finds a letter inside a thin ring in a strip of dark text and tells G, U, L and M apart by where their strokes are. */
+export function ringLetter(im) { for (const th of [165, 195, 212]) { const m = ringAt(im, th); if (m) return m; } return null; } // the ring is a hairline, so small text needs a gentler cut
+function ringAt({ data, width: w, height: h }, th) {
+  const on = new Uint8Array(w * h), lab = new Int32Array(w * h), B = [null]; for (let i = 0; i < on.length; i++) on[i] = data[i * 4] <= data[i * 4 + 1] + 14 && .3 * data[i * 4] + .59 * data[i * 4 + 1] + .11 * data[i * 4 + 2] < th ? 1 : 0; // names are dark teal; the red and gold Best Buddy ribbon isn't
+  for (let i = 0; i < on.length; i++) { if (!on[i] || lab[i]) continue; const n = B.length, b = { x0: w, x1: 0, y0: h, y1: 0, n: 0 }, st = [i]; lab[i] = n; while (st.length) { const k = st.pop(), x = k % w, y = (k / w) | 0; b.n++; if (x < b.x0) b.x0 = x; if (x > b.x1) b.x1 = x; if (y < b.y0) b.y0 = y; if (y > b.y1) b.y1 = y; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const X = x + dx, Y = y + dy, q = Y * w + X; if (X >= 0 && Y >= 0 && X < w && Y < h && on[q] && !lab[q]) { lab[q] = n; st.push(q); } } } B.push(b); }
+  for (let r = 1; r < B.length; r++) {
+    const a = B[r], W = a.x1 - a.x0 + 1, H = a.y1 - a.y0 + 1; if (H < h * .3 || W / H < .85 || W / H > 1.18 || a.n > W * H * .42) continue;
+    const cx = (a.x0 + a.x1) / 2, cy = (a.y0 + a.y1) / 2, k = B.findIndex((b, i) => i && i !== r && b.x0 > a.x0 && b.x1 < a.x1 && b.y0 > a.y0 && b.y1 < a.y1 && b.n > W * H * .03 && Math.abs((b.x0 + b.x1) / 2 - cx) < W * .16 && Math.abs((b.y0 + b.y1) / 2 - cy) < H * .16); if (k < 1) continue;
+    const c = B[k], cw = c.x1 - c.x0 + 1, ch = c.y1 - c.y0 + 1; if (ch < H * .3 || ch > H * .8) continue; const ink = (x0, x1, y0, y1) => { let n = 0, t = 0; for (let y = Math.round(c.y0 + ch * y0); y < c.y0 + ch * y1; y++) for (let x = Math.round(c.x0 + cw * x0); x < c.x0 + cw * x1; x++) { t++; if (lab[y * w + x] === k) n++; } return n / (t || 1); };
+    const top = ink(.35, .65, 0, .2), low = ink(.35, .65, .8, 1), left = ink(0, .28, .35, .65), right = ink(.72, 1, .25, .42), mid = ink(.35, .65, .3, .7); let l = null;
+    if (top > .35 && low > .35 && left > .4) l = 'G'; else if (top < .3 && low > .35 && left > .4 && right > .4) l = 'U'; else if (top < .3 && low > .35 && left > .3 && right < .2) l = 'L'; else if (left > .4 && right > .4 && low < .35 && (mid > .15 || top < .3)) l = 'M';
+    if (l) return { l, x0: a.x0, x1: a.x1, y0: a.y0, y1: a.y1 };
+  } return null;
+}
+async function readMark(src, hpY, lucky, text = '') {
+  const plainNo = () => { const t = text.match(/(\p{L}[\p{L} .'’-]{2,}?)[^\p{L}\d]{0,3}[A-Z©®]?\s*(\d{1,3}\.\d)(?!\d)/u); return t ? { l: null, n: +t[2], nm: t[1].trim() } : null; }; // the symbol wasn't clear, but the number still says which league it is
+  const W = src.width, y = Math.round(hpY - W * .114 - (lucky ? W * .05 : 0)), x = Math.round(W * .1), h = Math.round(W * .094), w = Math.round(W * .8); if (y < 0) return plainNo(); const m = ringLetter(src.getContext('2d', { willReadFrequently: true }).getImageData(x, y, w, h)); if (!m) return plainNo();
+  const E = await engine(), rest = x + w - (x + m.x1 + 2), n = rest > W * .05 ? (await E.dots(crop(src, x + m.x1 + 2, y, Math.min(rest, W * .24), h, dark, 84))).match(/\d{1,3}\.\d|\d{2,3}/) : null, nm = m.x0 > W * .04 ? (await E.word(crop(src, x, y, m.x0 - 2, h, dark, 84))).replace(/[^\p{L} .'’:-]/gu, ' ').trim() : ''; return { l: m.l, n: n ? +n[0] : null, nm };
+}
 /* Certain only if exactly one plausible species fits: regular and Alolan Rattata share the same stats, for example. */
 const sure = c => c[0].name > .5 && !c.slice(1).some(x => x.exact && x.name > (c[0].name > .97 ? .9 : .5));
 const pic = c => c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, c.width, c.height);
@@ -308,7 +328,7 @@ const idsOf = r => { const c = (r?.cand || []).filter(x => x.exact || x.name > .
 export async function readStill(src, w0, h0, { tags = [] } = {}) {
   const big = shrink(src, w0, h0, 1080); undotCanvas(big); const bars = readBars(pic(big)), small = shrink(big, big.width, big.height, 540), im = pic(small), k = big.width / small.width, hb = findHp(im), out = { iv: bars?.iv || null, hp: null, cp: null, text: '', cand: [], exact: false, alts: null };
   const tab = !bars && findTabs(im, hb ? hb.y + small.width * .3 : 0); if (!hb && !bars && !tab) return { ...out, thumb: null };
-  if (hb) { const hy = hb.y * k, lucky = isLucky(im, hb.y); Object.assign(out, await identify(big, hy, bars?.iv, lucky, [], gauge(im, hb.y, lucky))); if (lucky) out.lk = 1; if (isBuddy(im, hb.y, lucky)) out.bb = 1; if (shadowPage(im, hb.y)) out.sh = 1; const cd = await readBadge(big, hy); if (cd) out.cd = cd; if (bars) { const n = await named(big, bars, out); if (n.cd) out.cd = n.cd; if (n.cand && !out.exact) Object.assign(out, { cand: n.cand, exact: n.exact }); } }
+  if (hb) { const hy = hb.y * k, lucky = isLucky(im, hb.y); Object.assign(out, await identify(big, hy, bars?.iv, lucky, [], gauge(im, hb.y, lucky))); if (lucky) out.lk = 1; if (isBuddy(im, hb.y, lucky)) out.bb = 1; const mk = await readMark(big, hy, lucky, out.text); if (mk) out.mk = mk; if (shadowPage(im, hb.y)) out.sh = 1; const cd = await readBadge(big, hy); if (cd) out.cd = cd; if (bars) { const n = await named(big, bars, out); if (n.cd) out.cd = n.cd; if (n.cand && !out.exact) Object.assign(out, { cand: n.cand, exact: n.exact }); } }
   if (!bars) { const st = findStrip(im, hb ? hb.y : 0); if (st) { const r = await readStrip(big, st, k, true); if (r.cd && !out.cd) out.cd = r.cd; if (r.dust) out.dust = r.dust; const cy = await readCandy(big, st, k); if (cy) out.candy = cy; } }
   if (tab) { const m = await readMoves(big, im, tab, idsOf(out)); if (m.mv?.some(Boolean)) out.mv = m.mv; if (m.shadow) out.sh = 1; else if (m.purified) out.sh = 2; else if (m.end && !tab.pvp && out.mv) out.sh = 0; }
   if (hb) { const t = await readTags(big, hb.y * k, tags); if (t.length) { out.tg = t; fromTags(out); } } if (!bars && purifyButton(im, hb ? hb.y : 0)) out.sh = 1;
@@ -341,7 +361,7 @@ export async function readVideo(file, { onfound, ondrop, onprogress, ondust, onc
       const both = o.iv && q.iv; if (!both && !((cur.back || cur.near) && p === past.filter(z => !z.gone && z !== cur).pop())) continue;
       if (o.cd && q.cd && cur.story === p.story ? o.cd !== q.cd : both && p.seen > 3 && cur.seen > 3 && !cur.back) continue; // two real twins: different dates, or both on screen a good while
       if (!both && o.mv?.some(Boolean) && q.mv?.some(Boolean) && o.mv.join() !== q.mv.join()) continue;
-      const best = o.exact || !q.exact ? { ...q, ...o } : { ...o, ...q }; for (const k of ['mv', 'sh', 'lk', 'bb', 'sy', 'cp', 'iv']) best[k] = o[k] ?? q[k]; best.cp = o.exact || !q.exact ? o.cp ?? q.cp : q.cp; best.cd = cur.story ? o.cd : p.story ? q.cd : o.cd || q.cd; p.gone = true; ondrop?.(p.id); if (o.tg || q.tg) best.tg = [...new Set([...(o.tg || []), ...(q.tg || [])])]; cur.g ??= p.g; cur.out = best; cur.seen += p.seen; cur.done ||= p.done; cur.story ||= p.story; return;
+      const best = o.exact || !q.exact ? { ...q, ...o } : { ...o, ...q }; for (const k of ['mv', 'sh', 'lk', 'bb', 'sy', 'mk', 'cp', 'iv']) best[k] = o[k] ?? q[k]; best.cp = o.exact || !q.exact ? o.cp ?? q.cp : q.cp; best.cd = cur.story ? o.cd : p.story ? q.cd : o.cd || q.cd; p.gone = true; ondrop?.(p.id); if (o.tg || q.tg) best.tg = [...new Set([...(o.tg || []), ...(q.tg || [])])]; cur.g ??= p.g; cur.out = best; cur.seen += p.seen; cur.done ||= p.done; cur.story ||= p.story; return;
     }
   }
   try {
@@ -362,9 +382,9 @@ export async function readVideo(file, { onfound, ondrop, onprogress, ondust, onc
         if (cur.key && cur.key !== k) { if (cur.out.exact) { cur = fresh(sg); cur.t = t; cur.seen = 1; cur.seenKey = key; } else cur.reads = []; } else if (cur.key === k && cur.out.exact && cur.story) continue; cur.tries++; cur.key = k; const lucky = isLucky(im, hb.y);
         if (!cur.out.exact) { const r = await identify(big, hb.y * kB, bb.iv, lucky, cur.reads, cur.g), was = cur.out; cur.out = { ...was, ...r, iv: bb.iv }; } if (lucky) cur.out.lk = 1;
         if (!cur.story || !cur.out.exact) { const n = await named(big, bb, cur.out); if (n.cd) { cur.out.cd = n.cd; cur.story = true; } if (n.cand && !cur.out.exact) Object.assign(cur.out, { cand: n.cand, exact: n.exact }); if (!cur.out.cd) cur.out.cd = await readBadge(big, hb.y * kB) || undefined; }
-        if (cur.out.sh === undefined && shadowPage(im, hb.y)) cur.out.sh = 1; cur.out.thumb ||= thumb(big, .6); await pills(big, hb.y * kB); emit();
+        if (cur.out.sh === undefined && shadowPage(im, hb.y)) cur.out.sh = 1; if (!cur.mkd) { cur.mkd = 1; const mk = await readMark(big, hb.y * kB, lucky, cur.out.text); if (mk) cur.out.mk = mk; } cur.out.thumb ||= thumb(big, .6); await pills(big, hb.y * kB); emit();
       } else if (!bars) {
-        if (cur.tries < 3 ? !cur.out.text : !cur.out.cp && !cur.out.iv && cur.tries < 7 && cur.seen % 5 === 0) { cur.tries++; const big = still(), lucky = isLucky(im, hb.y), r = await identify(big, hb.y * kB, null, lucky, cur.reads); Object.assign(cur.out, r, { exact: false }); if (lucky) cur.out.lk = 1; cur.out.thumb = thumb(big, .6); if (cur.out.sh === undefined && shadowPage(im, hb.y)) cur.out.sh = 1; if (past.includes(cur)) emit(); }
+        if (cur.tries < 3 ? !cur.out.text : !cur.out.cp && !cur.out.iv && cur.tries < 7 && cur.seen % 5 === 0) { cur.tries++; const big = still(), lucky = isLucky(im, hb.y), r = await identify(big, hb.y * kB, null, lucky, cur.reads); Object.assign(cur.out, r, { exact: false }); if (lucky) cur.out.lk = 1; if (!cur.mkd) { cur.mkd = 1; const mk = await readMark(big, hb.y * kB, lucky, cur.out.text); if (mk) cur.out.mk = mk; } cur.out.thumb = thumb(big, .6); if (cur.out.sh === undefined && shadowPage(im, hb.y)) cur.out.sh = 1; if (past.includes(cur)) emit(); }
         if (!cur.clear && hb.y > W * .8) { cur.clear = true; cur.pillT = 0; const n = cur.out.tg?.length; await pills(still(), hb.y * kB); if (past.includes(cur) && cur.out.tg?.length !== n) emit(); } // no tinted appraisal over the tags here
         await page(im, hb.y);
       }

@@ -149,6 +149,7 @@ Raids
 
 Cleaning up storage
 - Use the clean_up lookup. The app shows its search strings under your answer with Copy buttons, so never write search strings yourself and never say you can't make them. Say how many it covers and remind them to look for shiny or costume ones before transferring.
+- Never suggest transferring a Pokémon the app doesn't list as fine to transfer. If they marked one for a league, that is a job they want filled: it only goes when a better copy has that job and nothing else needs it. Shinies and Shadows are separate collections, so never call a regular one spare because of them, or the other way round.
 
 Next questions
 - When there is an obvious next step, end with one or two lines like [[ask: How do I beat Rayquaza?]], short and worded as the trainer would say them. The app turns them into buttons. If they ask what they could ask you, give three.
@@ -267,7 +268,7 @@ export const claudeLink = t => 'https://claude.ai/new?q=' + encodeURIComponent(t
 
 /* The same coach for a Claude Project, on a normal Claude plan: instructions, rulebook, notes and the whole box. */
 export async function coachFile(ctx) {
-  await loadGuide(); const V = { ready: 'ready', build: 'worth building', keep: 'keep', move: 'fine to transfer' }, L = await lookup('battle_league', {}, ctx).catch(() => null);
-  const box = [...ctx.box].sort((a, b) => b.cp - a.cp).map(e => { const r = ctx.ev?.res.get(e.u); return [full(specId(e)), e.cp, e.iv.join('/'), e.lv, [e.sh === 2 && 'purified', e.lk && 'lucky', e.bb && 'best buddy', e.cd && 'caught ' + e.cd].filter(Boolean).join(', '), r ? V[r.v] + (r.lead ? ` (${full(r.lead.sid)}, ${r.lead.L.name} #${r.lead.metaRank})` : '') : ''].join(' | '); });
+  await loadGuide(); const V = { ready: 'ready', build: 'worth building', keep: 'keep', look: 'your call, probably spare', move: 'fine to transfer' }, L = await lookup('battle_league', {}, ctx).catch(() => null);
+  const box = [...ctx.box].sort((a, b) => b.cp - a.cp).map(e => { const r = ctx.ev?.res.get(e.u); return [full(specId(e)), e.cp, e.iv.join('/'), e.lv, [e.sh === 2 && 'purified', e.lk && 'lucky', e.bb && 'best buddy', e.cd && 'caught ' + e.cd].filter(Boolean).join(', '), r ? V[r.v] + (r.lead ? ` (${full(r.lead.sid)}, ${r.lead.L.name}${r.lead.metaRank ? ' #' + r.lead.metaRank : ''})` : '') : ''].join(' | '); });
   return `# DexMaster coach file, ${new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}\n\n${COACH.replace(/\nTeams\n[\s\S]*?\n\nLimits/, '\nLimits').replace(/- The app often puts[^\n]*\n/, '').replace('living inside DexMaster, their personal phone app. You can see their collection and the app\'s game data.', 'working from this file, which their DexMaster app made. Search the web for anything newer than the date above.').replace(/the lookups/g, 'the box list').replace('this app\'s data, refreshed nightly', 'from the app on the date above')}\n## About the trainer\n${(ctx.mem || []).map(m => '- ' + m.t).join('\n') || '- No notes yet.'}\n\n## Battle League\n${L ? `Now: ${L.live_now?.formats.map(f => f.name).join(', ') || 'between rotations'}. Next: ${L.coming.map(c => `${c.starts.slice(0, 10)} ${c.formats.map(f => f.name).join(', ')}`).join('; ')}` : ''}\n\n## Rulebook\n${guideText()}\n\n## Their box (${box.length})\nPokémon | CP | IVs atk/def/hp | level | notes | the app's verdict\n${box.join('\n')}\n`;
 }
