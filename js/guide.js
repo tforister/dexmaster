@@ -2,7 +2,7 @@
 // and gives the AI read-only lookups. Nothing here needs the network beyond the app's data files.
 import { DB, load, sp, name, full, plain, megaBase, bare, mvName, isElite, format, formatFor, rotationsNow, fname, find } from './db.js';
 import { LEAGUES, topIvs, eff, TYPES } from './calc.js';
-import { specId, line, evoCost, teamOwn, costTo } from './boxlogic.js';
+import { specId, line, evoCost, teamOwn, costTo, safeBatches, own } from './boxlogic.js';
 import { counters, myCounters } from './raid.js';
 
 export let G = null, N = null;
@@ -48,14 +48,36 @@ export const tradable = id => !G.noTrade.includes(plain(id)) && !/_shadow$/.test
 export const mineOf = (id, box) => box.filter(e => line(e.id).some(l => kin(l.id, id))).sort((a, b) => kin(b.id, id) - kin(a.id, id) || b.cp - a.cp);
 const entry = (e, ev) => { const r = ev?.res.get(e.u); return { pokemon: full(specId(e)), cp: e.cp, ivs_atk_def_hp: e.iv.join('/'), level: e.lv, ...(e.sh === 2 ? { purified: true } : {}), ...(e.lk ? { lucky: true } : {}), ...(e.mv?.some(Boolean) ? { moves: e.mv.filter(Boolean).map(mvName) } : {}), ...(e.cd ? { caught: e.cd } : {}), ...(r ? { app_verdict: { ready: 'ready to battle', build: 'worth building', keep: 'keep', move: 'fine to transfer' }[r.v], why: r.why } : {}) }; };
 
+/* A move named in the question, spelling forgiven: “moonguist beam” is Moongeist Beam. */
+export function spotMove(text, list) {
+  const w = norm(text).replace(/[^a-z0-9 -]/g, ' ').split(/\s+/).filter(Boolean); let best = null;
+  for (const id of list) { const n = norm(mvName(id)), k = n.split(' ').length; for (let i = 0; i + k <= w.length; i++) { const d = dist(w.slice(i, i + k).join(' '), n, 3); if (d < 4 && (!best || d < best.d)) best = { id, d }; } } return best?.id || null;
+}
+/* Everyday wordings for the same question. */
+export const ASKS = { dust: /stardust|\bdust\b|power(ing|ed)?[ -]?up|level(l?ing|led)?[ -]?up|max(ing|ed)?[ -](out|up)|\bbuild|invest|upgrad|work(ing)? on\b|focus on/, clean: /transfer|clean|declutter|storage|\bspace\b|get rid|\btoss\b|delete|release (them|some|my)|search (string|list|term)/, team: /\bteams?\b|line ?up|\btrio\b/, odd: /uniqu|unusual|off.?meta|spic|different|surpris|weird|creative|\bfun\b|original|nobody|not meta/, ideas: /(what|which|any|some|good|best).{0,40}\bquestions?\b|what (can|should|could) (i|you) (ask|do for me|help)/ };
+/* What the clean-up tool would hand over: counts, reasons and safe search strings. */
+export function cleanUp(box, ev, settings, max = 4) {
+  const l = box.filter(e => ev?.res.get(e.u)?.v === 'move').sort((a, b) => sp(a.id).dex - sp(b.id).dex); if (!l.length) return { n: 0, copy: [], more: 0 }; const { batches, twins } = safeBatches(l, box), x = settings?.shiny === false ? '' : '&!shiny&!costume';
+  return { n: l.length, copy: batches.slice(0, max).map(b => ({ n: b.n, s: b.s + x })), more: Math.max(0, batches.length - max), batches: batches.length, twins: twins.length, list: l };
+}
+export const IDEAS = box => [box.length ? 'What should I power up first?' : 'How do I start in Battle League?', 'Which team should I run this week?', box.length ? 'What can I clean out of my storage?' : 'What are the best Pokémon to raid for now?', 'Who do I bring to this week’s raids?', 'What events are coming up?'];
+
+/* Best use of Stardust over the next five rotations: how strong it gets, how often it's usable, how cheap it is. */
+export async function buildPlan(box, settings, n = 25) {
+  const { cur, next } = rotationsNow(), w = new Map(), got = new Map(); [cur, ...next].filter(Boolean).slice(0, 5).forEach((r, i) => r.formats.forEach(f => { if (DB.formats.has(f)) w.set(f, (w.get(f) || 0) + 1 / (i + 1)); }));
+  for (const [f, k] of w) { const F = await format(f).catch(() => null); if (!F) continue; for (const r of F.rank.slice(0, 70)) { const o = own(box, r.id, F.info, settings.maxLv); if (o.st !== 'build' || o.rk.pct < 94) continue; const key = o.e.u + r.id + F.info.cp, g = got.get(key) || got.set(key, { o, r, fs: [], v: 0 }).get(key); g.fs.push(F.info.name); g.v += k * (r.v - 72) * (1 + (71 - r.r) / 90); } }
+  return [...got.values()].map(g => ({ ...g, s: g.v / (1 + (g.o.cost.dust + g.o.cost.xl * 900) / 90000) })).sort((a, b) => b.s - a.s).slice(0, n);
+}
+
 /* ---------- answers that need no AI ---------- */
-export async function facts(q, box, ev, teams) {
-  await loadGuide(); const t = norm(q), ids = spot(q, 2), out = [], has = r => r.test(t), kv = (k, v) => [k, v];
+export async function facts(q, box, ev, teams, settings, odd) {
+  await loadGuide(); const t = norm(q), ids = spot(q, 2), hit = spotMove(q, [...G.fuse, ...G.crown].map(f => f.got)), out = [], has = r => r.test(t), kv = (k, v) => [k, v];
   for (const id of ids) {
     const fu = fuseFor(id), cr = crownFor(id), fm = formFor(id), fx = fxFor(id), ask = has(/fus|merge|combin|adventure|effect|form|crown|unbound|origin|sky|black|white|dusk|dawn/) || (fu.length && has(/move|tm/));
-    if (ask) for (const f of [...fu, ...cr]) { const x = G.fx.find(y => y.move === f.got); out.push({ id: f.to, t: full(f.to), lead: f.need ? `Put ${mvName(f.need)} on it first` : 'Any moveset works. It learns the move by fusing.', rows: [f.with ? kv('Fuse', `${name(f.from)} + ${name(f.with)}`) : kv('Change', `${name(f.from)}`), kv('Cost', `${n0(f.energy)} ${f.with ? 'Fusion' : 'Crowned'} Energy, ${f.candy} ${candyOf(f.from)} Candy${f.withCandy ? `, ${f.withCandy} ${candyOf(f.with)} Candy` : ''}`), kv('You get', mvName(f.got)), ...(x ? [kv('What it does', N.effects[f.got] || ''), kv('To use it', fxCost(x))] : [])], src: f.with ? N.fuse.src : N.effectSrc }); }
-    if (ask) for (const f of fm) out.push({ id: f.to, t: `${name(f.from)} to ${name(f.to)}`, lead: `${f.candy} ${candyOf(f.from)} Candy${f.dust ? ` and ${n0(f.dust)} Stardust` : ''}`, rows: [], src: [] });
-    if (ask) for (const x of fx.filter(x => !fu.some(f => f.got === x.move) && !cr.some(f => f.got === x.move))) out.push({ id: x.ids[0], t: `${name(x.ids[0])}: ${mvName(x.move)}`, lead: x.how, rows: [kv('What it does', N.effects[x.move] || ''), kv('To use it', fxCost(x))], src: N.effectSrc });
+    const wish = [...fu, ...cr].filter(f => f.got === hit), pickF = wish.length ? wish : [...fu, ...cr]; // they named the move they want
+    if (ask) for (const f of pickF) { const x = G.fx.find(y => y.move === f.got); out.push({ id: f.to, t: full(f.to), lead: f.need ? `${name(f.from)} needs ${mvName(f.need)} first. It turns into ${mvName(f.got)}.` : wish.length ? `No move needed first. Fuse with ${name(f.with)} and it gets ${mvName(f.got)}.` : `Any moveset works. Fusing gives it ${mvName(f.got)}.`, rows: [f.with ? kv('Fuse', `${name(f.from)} + ${name(f.with)}`) : kv('Change', `${name(f.from)}`), kv('Cost', `${n0(f.energy)} ${f.with ? 'Fusion' : 'Crowned'} Energy, ${f.candy} ${candyOf(f.from)} Candy${f.withCandy ? `, ${f.withCandy} ${candyOf(f.with)} Candy` : ''}`), kv('You get', mvName(f.got)), ...(x ? [kv('What it does', N.effects[f.got] || ''), kv('To use it', fxCost(x))] : [])], src: f.with ? N.fuse.src : N.effectSrc }); }
+    if (ask && !wish.length) for (const f of fm) out.push({ id: f.to, t: `${name(f.from)} to ${name(f.to)}`, lead: `${f.candy} ${candyOf(f.from)} Candy${f.dust ? ` and ${n0(f.dust)} Stardust` : ''}`, rows: [], src: [] });
+    if (ask && !wish.length) for (const x of fx.filter(x => !fu.some(f => f.got === x.move) && !cr.some(f => f.got === x.move))) out.push({ id: x.ids[0], t: `${name(x.ids[0])}: ${mvName(x.move)}`, lead: x.how, rows: [kv('What it does', N.effects[x.move] || ''), kv('To use it', fxCost(x))], src: N.effectSrc });
     if (fu.length && ask) out.push({ t: 'Before you fuse', lead: `Shiny, Lucky and IVs carry over from ${name(fu[0].from)}`, list: N.fuse.rules, src: [] });
   }
   if (!ids.length && has(/adventure|effect/)) out.push({ t: 'Adventure Effects', lead: '', rows: G.fx.map(x => kv(`${mvName(x.move)}, ${name(x.ids[0])}`, N.effects[x.move] || '')), src: N.effectSrc });
@@ -70,13 +92,17 @@ export async function facts(q, box, ev, teams) {
     if (!out.some(o => o.id && kin(o.id, id)) || has(/pvp|league|battle/)) { const L = await leagueLines(id); if (L.length) out.push({ id, t: `${full(id)} in battle`, lead: '', rows: L.map(x => kv(`${x.league}, #${x.rank}`, x.moves.join(', '))), src: [] }); }
     const m = mineOf(id, box); if (box.length) out.push({ id, t: `Your ${name(root(id))}`, lead: m.length ? `${m.length} in your box, best CP ${n0(m[0].cp)}` : 'None in your box yet', rows: m.slice(0, 5).map(e => kv(`${full(specId(e))}, CP ${n0(e.cp)}`, `${e.iv.join('/')}, level ${e.lv}${e.lk ? ', Lucky' : ''}`)), src: [] });
   }
-  if (!ids.length && has(/\bteams?\b/)) {
+  if (!ids.length && has(ASKS.ideas)) out.push({ t: 'Good ones to ask', lead: '', asks: IDEAS(box), src: [] });
+  else if (!ids.length && has(ASKS.team)) {
     const { cur, next } = rotationsNow(), live = ((cur || next[0])?.formats || []).filter(f => DB.formats.has(f)), cp = has(/great/) ? 1500 : has(/ultra/) ? 2500 : has(/master/) ? 10000 : 0, id = live.find(f => !cp || DB.formats.get(f).cp === cp) || (cp ? formatFor(cp) : 'all-1500'), F = await format(id);
-    out.push({ t: fname(id), lead: '', rows: (teams?.(F) || F.teams).slice(0, 4).map(t => { const o = box.length ? teamOwn(box, t.m.map(m => m.id), F.info, 50) : null; return kv(t.m.map(m => full(m.id)).join(', '), !o ? `Score ${t.s}` : o.missing ? `${o.missing} missing` : o.ready === 3 ? 'Ready' : `${n0(o.dust)} dust`); }), src: [] });
+    const od = has(ASKS.odd) && odd?.(F), l = (od?.length ? od : teams?.(F) || F.teams).slice(0, 4); out.push({ t: od?.length ? `Something different for ${fname(id)}` : fname(id), lead: '', teams: l.map(t => ({ f: id, ids: t.m.map(m => m.id) })), rows: l.map(t => { const o = box.length ? teamOwn(box, t.m.map(m => m.id), F.info, settings?.maxLv || 50) : null; return kv(t.m.map(m => full(m.id)).join(', '), !o ? '' : o.missing ? `${o.missing} missing` : o.ready === 3 ? 'Ready' : `${n0(o.dust)} dust`); }), src: [] });
   }
-  if (!ids.length && ev && has(/stardust|\bdust\b|power up|build next|invest|upgrade/)) {
-    const l = box.map(e => [e, ev.res.get(e.u)]).filter(([, r]) => r?.v === 'build' && r.lead).sort((a, b) => b[1].lead.meta - a[1].lead.meta).slice(0, 6);
-    if (l.length) out.push({ t: 'Worth building next', lead: 'Your best unfinished Pokémon by league rank', rows: l.map(([e, r]) => { const c = costTo(e, r.lead); return kv(`${full(specId(e))}, CP ${n0(e.cp)}`, `${r.lead.id === e.id ? '' : `as ${name(r.lead.id)}, `}#${r.lead.metaRank} ${r.lead.L.name}, ${n0(c.dust)} dust`); }), src: [] });
+  if (!ids.length && ev && has(ASKS.clean)) {
+    const c = cleanUp(box, ev, settings); out.push({ t: 'Clean up your box', lead: c.n ? `${n0(c.n)} look fine to transfer` : 'Nothing to clear out right now', copy: c.copy, rows: [], list: c.n ? ['Look at each one before you transfer. A Pokémon you haven’t scanned into the app can match too, and a transfer can’t be undone.'] : [], link: c.n ? ['#box-clean', c.more ? `See all ${c.batches} searches` : 'Open the clean-up tool'] : null, src: [] });
+  }
+  if (!ids.length && ev && has(ASKS.dust) && !(has(ASKS.clean) && !has(/dust|power|level/))) {
+    const l = await buildPlan(box, settings || { maxLv: 50 }, 6), D = settings?.dust;
+    if (l.length) out.push({ t: 'Worth powering up next', lead: `Best gains for the dust in the coming leagues${D != null ? `. You have ${n0(D)}` : ''}`, rows: l.map(g => kv(`${full(g.o.e.id === g.r.id.replace(/_shadow$/, '') ? g.r.id : specId(g.o.e))}, CP ${n0(g.o.e.cp)}`, `${g.o.steps ? `to ${name(g.r.id)}, ` : ''}${n0(g.o.cost.dust)} dust, ${g.o.cost.candy} candy${g.o.cost.xl ? `, ${g.o.cost.xl} XL` : ''}`)), link: ['#box-plan', 'See the full list'], src: [] });
   }
   if (!ids.length && has(/event|community day|spotlight|raid hour|raid day|what.?s on|happening/)) {
     const T = Date.now(), l = (await load('events.json').catch(() => [])).filter(e => !/battle-league|season|pass|research$/.test(e.type) && Date.parse(e.end) > T).sort((a, b) => Date.parse(a.start) - Date.parse(b.start)).slice(0, 6);
@@ -111,7 +137,9 @@ export function guideText() {
 export const TOOLS = [
   { name: 'pokemon', description: 'Everything the app knows about one Pokémon: types, stats, every move, league ranks and best moves, best IVs, evolution, fusion and form changes, Adventure Effects, whether it can be traded, and the copies this trainer owns. Use it before saying anything about a specific Pokémon.', input_schema: { type: 'object', properties: { name: { type: 'string', description: 'Name in English, with form words if they matter, such as "Shadow Mewtwo", "Alolan Ninetales" or "Mega Charizard Y"' } }, required: ['name'] } },
   { name: 'my_box', description: 'Search the Pokémon this trainer owns. Leave name out to sort the whole box.', input_schema: { type: 'object', properties: { name: { type: 'string' }, sort: { type: 'string', enum: ['cp', 'iv', 'great', 'ultra', 'master'], description: 'great, ultra and master sort by how useful each one is in that league' }, only: { type: 'string', enum: ['shadow', 'purified', 'lucky', 'perfect', 'ready', 'build', 'transfer'] }, limit: { type: 'integer', description: 'Up to 30. Default 12.' } } } },
-  { name: 'battle_league', description: 'GO Battle League: what is live now, what comes next, and for one format the top-ranked Pokémon plus the best teams this trainer can field.', input_schema: { type: 'object', properties: { format: { type: 'string', description: 'A format id from an earlier call, or great, ultra or master. Leave out for whatever is live.' } } } },
+  { name: 'battle_league', description: 'GO Battle League: what is live now, what comes next, and for one format the top-ranked Pokémon plus the best teams this trainer can field.', input_schema: { type: 'object', properties: { unusual: { type: 'boolean', description: 'true adds strong teams built without the usual picks, for a trainer who wants something unique' }, format: { type: 'string', description: 'A format id from an earlier call, or great, ultra or master. Leave out for whatever is live.' } } } },
+  { name: 'power_up_next', description: 'The best places to spend Stardust now: Pokémon this trainer owns that gain the most in the coming Battle League rotations for what they cost, best first, with exact Stardust, Candy and XL Candy.', input_schema: { type: 'object', properties: {} } },
+  { name: 'clean_up', description: 'What this trainer can transfer to free storage: how many, why, and examples. The app shows in-game search strings for them under your answer by itself.', input_schema: { type: 'object', properties: {} } },
   { name: 'raids', description: 'Raid bosses that are up now. With a boss name, also the best counters overall and the best ones this trainer owns.', input_schema: { type: 'object', properties: { boss: { type: 'string' } } } },
   { name: 'whats_on', description: 'What is happening in the game: events with bonuses, featured Pokémon and codes; what hatches from eggs now; field research tasks and rewards; Team GO Rocket line-ups; or recent move changes and releases.', input_schema: { type: 'object', properties: { topic: { type: 'string', enum: ['events', 'eggs', 'research', 'rocket', 'changes'] } }, required: ['topic'] } }
 ];
@@ -123,12 +151,12 @@ export async function preload(q, ctx) {
   if (raid && !ids.length) want.push(['raids', {}]);
   if (has(/\begg|hatch/)) want.push(['whats_on', { topic: 'eggs' }]); if (has(/research|\btask/)) want.push(['whats_on', { topic: 'research' }]); if (has(/rocket|grunt|giovanni|sierra|cliff|arlo/)) want.push(['whats_on', { topic: 'rocket' }]);
   if (has(/event|community day|spotlight|raid hour|what.?s on|happening|this week|weekend|today|tonight|tomorrow/)) want.push(['whats_on', { topic: 'events' }]);
-  if (has(/\bteams?\b|league|\bgbl\b|\bcup\b/)) want.push(['battle_league', has(/great/) ? { format: 'great' } : has(/ultra/) ? { format: 'ultra' } : has(/master/) ? { format: 'master' } : {}]);
-  if (!ids.length && has(/stardust|\bdust\b|power up|build|invest|upgrade|candy/)) want.push(['my_box', { only: 'build', limit: 10 }]); if (!ids.length && has(/transfer|clean|storage|space/)) want.push(['my_box', { only: 'transfer', limit: 10 }]);
-  for (const [tool, input] of want.slice(0, 3)) { const { _ids, ...r } = await lookup(tool, input, ctx).catch(() => ({ error: 1 })); if (!r.error) out.push({ tool, input, ids: _ids || [], out: JSON.stringify(r) }); }
+  if (has(ASKS.team) || has(/league|\bgbl\b|\bcup\b/)) want.push(['battle_league', { ...(has(/great/) ? { format: 'great' } : has(/ultra/) ? { format: 'ultra' } : has(/master/) ? { format: 'master' } : {}), ...(has(ASKS.odd) ? { unusual: true } : {}) }]);
+  if (!ids.length && has(ASKS.clean)) want.push(['clean_up', {}]); if (!ids.length && (has(ASKS.dust) || has(/candy/) || has(ASKS.ideas))) want.push(['power_up_next', {}]);
+  for (const [tool, input] of want.slice(0, 4)) { const { _ids, _teams, _copy, ...r } = await lookup(tool, input, ctx).catch(() => ({ error: 1 })); if (!r.error) out.push({ tool, input, ids: _ids || [], more: { _teams, _copy }, out: JSON.stringify(r) }); }
   return out;
 }
-export async function lookup(tool, a, { box, ev, settings, teams }) {
+export async function lookup(tool, a, { box, ev, settings, teams, odd, starred = [] }) {
   await loadGuide(); a = a && typeof a === 'object' ? a : {};
   if (tool === 'pokemon') {
     const id = one(String(a.name || '')); if (!id) return { error: `No Pokémon called "${String(a.name).slice(0, 60)}" in the app’s data.` }; const p = sp(id), mv = m => { const x = DB.mv.get(m); return x ? `${x.name} (${x.type}${isElite(id, m) ? ', needs an Elite TM or an event' : ''})` : m; };
@@ -142,8 +170,17 @@ export async function lookup(tool, a, { box, ev, settings, teams }) {
     return { matches: l.length, box_size: box.length, showing: l.slice(0, k).map(e => ({ ...entry(e, ev), ...(cp && use(e) ? { [`${a.sort}_league`]: `as ${full(use(e).sid)}, meta rank ${use(e).metaRank}, IV rank ${use(e).rank}` } : {}) })), _ids: [...new Set(l.slice(0, 5).map(specId))] };
   }
   if (tool === 'battle_league') {
-    const { cur, next } = rotationsNow(), id = { great: 'all-1500', ultra: 'all-2500', master: 'all-10000' }[a.format] || (DB.formats.has(a.format) ? a.format : (cur || next[0])?.formats.find(f => DB.formats.has(f))) || 'all-1500', F = await format(id);
-    return { live_now: cur ? { ends: cur.end, formats: cur.formats.map(f => ({ id: f, name: fname(f) })) } : null, coming: next.slice(0, 5).map(r => ({ starts: r.start, formats: r.formats.map(f => ({ id: f, name: fname(f) })) })), shown_format: { id, name: F.info.name, cp_cap: F.info.cp === 10000 ? 'none' : F.info.cp, rules: F.info.text || '' }, top_20: F.rank.slice(0, 20).map(r => `${r.r}. ${full(r.id)}: ${r.mv.map(mvName).join(', ')}`), teams_for_this_trainer: (teams?.(F) || F.teams).slice(0, 6).map(t => { const o = box.length ? teamOwn(box, t.m.map(m => m.id), F.info, settings.maxLv) : null; return { team: t.m.map(m => full(m.id)), coverage_score: t.s, ...(o ? { missing: t.m.filter((_, i) => o.m[i].st === 'none').map(m => full(m.id)), ready: o.ready, stardust_to_finish: o.dust } : {}) }; }), _ids: [] };
+    const { cur, next } = rotationsNow(), capOf = { great: 1500, ultra: 2500, master: 10000 }[a.format], id = (capOf && ((cur || next[0])?.formats.find(f => DB.formats.get(f)?.cp === capOf) || `all-${capOf}`)) || (DB.formats.has(a.format) ? a.format : (cur || next[0])?.formats.find(f => DB.formats.has(f))) || 'all-1500', F = await format(id);
+    const L = (teams?.(F) || F.teams).slice(0, 6), O = a.unusual ? (odd?.(F) || []).slice(0, 4) : [], show = t => { const o = box.length ? teamOwn(box, t.m.map(m => m.id), F.info, settings.maxLv) : null; return { team: t.m.map(m => full(m.id)), handles_common_opponents: t.s, ...(o ? { missing: t.m.filter((_, i) => o.m[i].st === 'none').map(m => full(m.id)), ready: o.ready, stardust_to_finish: o.dust } : {}) }; }, mine = starred.filter(t => t.f === id);
+    return { live_now: cur ? { ends: cur.end, formats: cur.formats.map(f => ({ id: f, name: fname(f) })) } : null, coming: next.slice(0, 5).map(r => ({ starts: r.start, formats: r.formats.map(f => ({ id: f, name: fname(f) })) })), shown_format: { id, name: F.info.name, cp_cap: F.info.cp === 10000 ? 'none' : F.info.cp, rules: F.info.text || '' }, top_20: F.rank.slice(0, 20).map(r => `${r.r}. ${full(r.id)}: ${r.mv.map(mvName).join(', ')}`), teams_for_this_trainer: L.map(show), ...(a.unusual ? { unusual_teams: O.map(show) } : {}), ...(mine.length ? { teams_they_starred: mine.slice(0, 6).map(t => ({ team: t.m.map(m => full(m.id)), won: t.w || 0, lost: t.l || 0 })) } : {}), _ids: [], _teams: [...O, ...L, ...mine].map(t => ({ f: id, ids: t.m.map(m => m.id) })) };
+  }
+  if (tool === 'power_up_next') {
+    if (!box.length) return { error: 'Their box in the app is empty.' }; const l = await buildPlan(box, settings, 10); let left = settings.dust;
+    return { stardust_they_have: settings.dust ?? 'unknown, they can set it with the slider', best_first: l.map(g => { const fits = left == null ? undefined : g.o.cost.dust <= left; if (fits) left -= g.o.cost.dust; return { power_up: `${full(specId(g.o.e))} CP ${g.o.e.cp}, ${g.o.e.iv.join('/')}`, becomes: `${full(g.r.id)} CP ${g.o.rk.cp}`, ...(g.o.steps ? { evolve_first: g.o.ev.notes.length ? g.o.ev.notes.join(', ') : true } : {}), for: g.fs.slice(0, 3), meta_rank: g.r.r, iv_rank: g.o.rk.rank, stardust: g.o.cost.dust, candy: g.o.cost.candy, xl_candy: g.o.cost.xl, ...(fits === undefined ? {} : { affordable: fits }) }; }), note: 'Battle League only. For raids, use the raids lookup.', _ids: [...new Set(l.slice(0, 5).map(g => g.r.id))] };
+  }
+  if (tool === 'clean_up') {
+    if (!box.length) return { error: 'Their box in the app is empty.' }; const c = cleanUp(box, ev, settings), by = {}; (c.list || []).forEach(e => { const k = ev.res.get(e.u).why.replace(/Your CP.*? is better for (.*? League).*/, 'A better copy for $1 is in the box').replace(/Already over.*/, 'Over the CP cap for its league'); by[k] = (by[k] || 0) + 1; });
+    return { fine_to_transfer: c.n, box_size: box.length, reasons: Object.entries(by).sort((x, y) => y[1] - x[1]).slice(0, 5).map(([k, n]) => `${n}: ${k}`), examples: (c.list || []).slice(0, 8).map(e => `${full(specId(e))} CP ${e.cp}`), protected: 'Legendary, Mythical, Lucky, shiny (when marked), perfect, league-worthy and the best six raid attackers of each type are never on this list.', search_strings_shown_by_app: c.copy.length, more_in_clean_up_tool: c.more, warning: 'The app can’t see costumes, special backgrounds or most shinies, and a Pokémon that was never scanned into the app can also match a search. They should look at each one before transferring.', _copy: c.copy, _ids: [] };
   }
   if (tool === 'raids') {
     const R = await load('raids.json').catch(() => []), id = a.boss && one(String(a.boss)), out = { up_now: R.map(r => `${r.name} (${r.tier}${r.shiny ? ', can be shiny' : ''}), perfect IV catch is CP ${r.cp?.max}, ${r.wb?.max} with weather boost`), _ids: id ? [id] : [] };

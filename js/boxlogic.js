@@ -1,6 +1,7 @@
 // Collection logic: identify species, value every Pokémon, match teams to what you own, build safe search strings.
 import { DB, sp, plain, megaBase, name, bare } from './db.js';
 import { cpAt, hpAt, levelsFor, ivRank, powerCost, LEAGUES } from './calc.js';
+import { raidSquad } from './raid.js';
 
 export const specId = e => e.sh === 1 && DB.sp.has(e.id + '_shadow') ? e.id + '_shadow' : e.id;
 const kind = e => ['normal', 'shadow', 'purified'][e.sh || 0];
@@ -99,7 +100,7 @@ export function evaluate(box, { maxLv = 50, protect = true } = {}) {
     }
   }
   for (const s of slots.values()) s.sort((a, b) => b.q - a.q);
-  const res = new Map(), copies = {}; for (const e of box) copies[specId(e)] = (copies[specId(e)] || 0) + 1;
+  const squad = protect ? raidSquad(box, line) : new Map(), res = new Map(), copies = {}; for (const e of box) copies[specId(e)] = (copies[specId(e)] || 0) + 1;
   for (const e of box) {
     const us = U.get(e.u), best = us.filter(u => !u.over && slots.get(u.sid + '|' + u.cp)[0].e === e && (u.cp === 10000 ? u.pct >= 96 : true)).sort((a, b) => b.meta - a.meta);
     const isReady = u => u.id === e.id && e.lv >= u.level - 1, top = best.filter(u => isTop(u) && (u.pct >= THRESH.pct || isReady(u))), mid = best.filter(u => u.meta >= THRESH.ok && !top.includes(u));
@@ -113,6 +114,8 @@ export function evaluate(box, { maxLv = 50, protect = true } = {}) {
     } else if (sum === 45) { v = 'keep'; why.push('Perfect 15/15/15.'); }
     else if (mid.length) { v = 'keep'; const u = mid[0]; why.push(`Your best ${name(u.id)} for ${u.L.name} League, #${u.metaRank} in the meta, IV rank ${u.rank}.`); }
     else if (e.keep) { v = 'keep'; why.push('You marked this as a keeper.'); }
+    else if (squad.has(e.u)) { v = 'keep'; why.push(`One of your six best ${squad.get(e.u)[0].toUpperCase() + squad.get(e.u).slice(1)} attackers for raids.`); }
+    else if (e.sy) { v = 'keep'; why.push('Shiny.'); }
     else if (protect && (e.lk || special || copies[specId(e)] === 1)) { v = 'keep'; why.push(e.lk ? 'Lucky.' : special ? 'Legendary, Mythical or Ultra Beast.' : `The only ${name(e.id)}${e.sh === 1 ? ' (Shadow)' : ''} in your box. No strong league use.`); }
     else {
       v = 'move';
@@ -158,6 +161,21 @@ export function safeBatches(list, box, max = 30) {
     const b = out.find(b => b.length < max && !hits([...b, e])); if (b) b.push(e); else out.push([e]);
   }
   return { batches: out.map(b => ({ n: b.length, s: str(b) })), twins };
+}
+/* ---------- matching a scan to the box ---------- */
+const within = (a, b) => { a = String(a); b = String(b); let i = 0; for (const c of b) if (c === a[i]) i++; return i === a.length; };
+/* A CP read without the bars can be missing a digit that the Pokémon was standing in front of. */
+export const cpFits = (a, b) => !a || !b || a === b || (String(a).length < String(b).length && String(a).length > 1 && within(a, b));
+/* Which Pokémon in the box is this? taken holds the ones other scans have already claimed, so twins stay apart. */
+export function matchScan(f, box, taken = new Set()) {
+  const free = box.filter(e => !taken.has(e.u)), sh = e => f.sh === undefined || (e.sh === 1) === (f.sh === 1), when = l => { const same = f.cd ? l.filter(e => e.cd === f.cd) : []; return same.length ? same : l.filter(e => !f.cd || !e.cd); };
+  if (f.iv) {
+    if (!f.id) return {}; const iv = f.iv.join(), l = free.filter(e => e.iv.join() === iv && sh(e) && (e.id === f.id ? !f.cp || f.cp >= e.cp : line(e.id).some(x => x.id === f.id))), c = when(l).sort((a, b) => (b.cp === f.cp) - (a.cp === f.cp) || (b.id === f.id) - (a.id === f.id) || b.cp - a.cp)[0];
+    if (c) return { e: c, same: c.id === f.id && c.cp === f.cp && c.hp === f.hp }; const like = l.find(e => e.id === f.id && e.cp === f.cp && e.hp === f.hp); return like ? { like } : {};
+  }
+  /* No bars: a page scrolled to its moves. Name, HP, CP and date have to point at exactly one Pokémon. */
+  if (!f.hp) return {}; const names = new Set((f.cand || []).filter(c => c.name > .6).map(c => c.id)), l = free.filter(e => e.hp === f.hp && sh(e) && (names.has(e.id) ? cpFits(f.cp, e.cp) : f.cp > 99 && f.cp === e.cp && f.cd && e.cd === f.cd)), c = when(l), p = c.length ? c : l.filter(e => e.cp === f.cp); // a traded Pokémon shows its trade date there
+  return p.length === 1 ? { e: p[0] } : p.length ? { many: p } : {};
 }
 /* Screenshot solver: which species could show exactly this CP, HP and IVs? */
 export function solve({ cp, hp, iv, text }) {

@@ -7,6 +7,8 @@ import { bestTeams, bindCards, card } from './battle.js';
 import { openRaid } from './more.js';
 import { evalBox, openEntry } from './box.js';
 import { specId } from '../boxlogic.js';
+import { openSetup, answered, QS } from './setup.js';
+import { keyFor } from '../ask.js';
 
 const I = {
   ask: '<svg viewBox="0 0 24 24"><path d="M5 5h14a1 1 0 011 1v9a1 1 0 01-1 1h-7l-4.500 4v-4H5a1 1 0 01-1-1V6a1 1 0 011-1z"/></svg>',
@@ -31,12 +33,14 @@ export default {
     <input type="file" id="ph" accept="image/*" hidden>
     <div class="scroll plays">${live.map(f => { const x = DB.formats.get(f); return `<a class="play" data-lg="${lgKey(x)}" href="#battle-${f}"><b>${esc(short(f))}</b><span>${cur ? `Ends in <i data-end>${until(cur.end)}</i>` : `Starts in ${until(next[0].start)}`}</span></a>`; }).join('')}${next[0] && cur ? `<a class="play nx" href="#battle-${next[0].formats.find(f => DB.formats.has(f)) || live[0]}"><b>Next up</b><span>${next[0].formats.map(f => esc(short(f))).join(', ')}</span></a>` : ''}</div>
     <a class="askbar" href="#ask">${I.ask}<span>Ask anything about Pokémon GO</span></a>
+    <div id="gs"></div>
     <div class="quick"><a href="#add">${I.scan}Scan</a><a href="#meta-${live[0] || 'all-1500'}">${I.rank}Rankings</a><a href="#more-sim">${I.sim}Simulate</a><a href="#more-search">${I.find}Find</a></div>
     <div class="sec"><h2>Team to try</h2><button class="lnk" id="an">Show another</button></div><div id="tm"><div class="team" style="min-height:236px"></div></div>
     <div class="sec"><h2>Your box</h2>${ev ? `<a class="lnk" href="#box">See all ${n0(store.box.length)}</a>` : ''}</div>
     ${ev ? `<div class="big3">${[['ready', 'Ready'], ['build', 'Build'], ['keep', 'Keep'], ['move', 'Transfer']].map(([k, l]) => `<button data-v="${k}"><b>${cnt[k]}</b>${l}</button>`).join('')}</div><div class="scroll mons">${store.box.filter(e => ev.res.get(e.u).v === 'ready').sort((a, b) => ev.res.get(b.u).lead.meta - ev.res.get(a.u).lead.meta).slice(0, 14).map(e => `<button data-e="${e.u}">${orb(specId(e))}<span>${esc(name(e.id))}</span><small>${ev.res.get(e.u).lead.L.short}</small></button>`).join('')}</div>` : `<div class="panel"><p style="margin-bottom:12px">Add your Pokémon to get teams you can actually field.</p><a class="btn pri block" href="#add">Add Pokémon</a></div>`}
     <div id="rd"></div><div id="ev"></div>
     ${L ? `<div class="sec"><h2>Your battles</h2><a class="lnk" href="#more-log">Battle log</a></div><div class="big3 three"><div><b>${L}</b>games</div><div><b>${Math.round(w / L * 100)}%</b>won</div><div><b>${store.teams.length}</b>starred</div></div>` : ''}</div>`;
+    begin();
     if (c) $('#tr', el).onclick = trainer; $('#ed', el).onclick = () => c ? cardMenu() : $('#ph', el).click(); $('#ph', el).onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) place(f); };
     $$('[data-v]', el).forEach(b => b.onclick = () => { location.hash = 'box-' + b.dataset.v; }); $$('[data-e]', el).forEach(b => b.onclick = () => openEntry(store.box.find(e => e.u === b.dataset.e)));
     tick = setInterval(() => $$('[data-end]', el).forEach(x => x.textContent = until(cur.end)), 30000);
@@ -45,6 +49,12 @@ export default {
   },
   leave() { clearInterval(tick); VARS.forEach(v => document.documentElement.style.removeProperty(v)); }
 };
+/* First steps for a new trainer. Each one leaves the list once it's done. */
+function begin() {
+  const el = $('#gs', root); if (!el || store.settings.started) return; const l = [[answered() < 4, 'Tell Dex how you play', `${QS.length} quick questions, tap or type`, 'q'], [!store.box.length, 'Add your Pokémon', 'Scan them or bring a Poké Genie file', '#add-scan'], [!keyFor(store.ai), 'Turn on Dex, your coach', 'Free with a Google key', '#ask']].filter(x => x[0]); if (!l.length) { el.innerHTML = ''; return; }
+  el.innerHTML = `<div class="sec"><h2>${store.box.length ? 'Finish setting up' : 'Get started'}</h2><button class="lnk" id="hd">Hide</button></div><div class="rows">${l.map(x => `<${x[3] === 'q' ? 'button data-qs' : `a href="${x[3]}"`} class="sp"><span class="t"><b>${x[1]}</b><small>${x[2]}</small></span><span class="tag b">Go</span></${x[3] === 'q' ? 'button' : 'a'}>`).join('')}</div>`;
+  $('#hd', el).onclick = () => { store.settings.started = 1; store.save('settings'); el.innerHTML = ''; }; $$('[data-qs]', el).forEach(b => b.onclick = () => openSetup(begin));
+}
 async function team(live, here) {
   const id = live.includes(store.settings.lastFmt) ? store.settings.lastFmt : live[0] || 'all-1500', F = await format(id); if (!here()) return; const l = bestTeams(F), el = $('#tm', root);
   const draw = () => { const t = l[n % l.length]; el.innerHTML = card(t, 0, F); bindCards(el, [t], F); }; draw(); $('#an', root).onclick = () => { n++; draw(); };

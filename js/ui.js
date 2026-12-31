@@ -57,3 +57,17 @@ export const day = iso => new Date(/^\d{4}-\d\d-\d\d$/.test(iso) ? iso + 'T12:00
 export const when = iso => new Date(iso).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 export const heat = v => { const x = Math.max(0, Math.min(1, (v - 25) / 50)); return x < .5 ? `color-mix(in oklab,#ffd166 ${x * 200}%,#ff6b70)` : `color-mix(in oklab,#3ddc97 ${(x - .5) * 200}%,#ffd166)`; };
 export function share(title, text) { if (navigator.share) navigator.share({ title, text }).catch(e => { if (e.name !== 'AbortError') copy(text); }); else copy(text); }
+/* ---------- Stardust slider: fine steps when you have little, bigger ones later ---------- */
+export const DUST = (() => { const l = []; for (const [to, by] of [[1e5, 1e4], [1e6, 5e4], [5e6, 1e5], [2e7, 25e4], [6e7, 1e6]]) for (let v = l.length ? l[l.length - 1] + by : 0; v <= to; v += by) l.push(v); return l; })();
+const near = v => { let b = 0; DUST.forEach((x, i) => { if (Math.abs(x - v) < Math.abs(DUST[b] - v)) b = i; }); return b; };
+export const dustText = v => v == null ? 'Not set' : v >= 1e6 ? (v / 1e6).toFixed(2).replace(/\.?0+$/, '') + 'M' : v >= 1000 ? Math.round(v / 1000) + 'k' : String(v);
+export function dustBar(el, v, onset) {
+  const at = () => v == null ? 0 : near(v); el.classList.add('dbar'); el.innerHTML = `<div class="row between"><b>Stardust you have</b><output>${dustText(v)}</output></div><input type="range" min="0" max="${DUST.length - 1}" value="${at()}" style="--p:${at() / (DUST.length - 1) * 100}%" aria-label="Stardust you have" aria-valuetext="${dustText(v)}">`;
+  const r = $('input', el), o = $('output', el), show = () => { r.style.setProperty('--p', r.value / (DUST.length - 1) * 100 + '%'); o.textContent = dustText(v); r.setAttribute('aria-valuetext', dustText(v)); };
+  r.oninput = () => { v = DUST[+r.value]; show(); onset(v, false); }; r.onchange = () => onset(v, true);
+}
+/* Hand a file to the phone: the share sheet where it works, a normal download everywhere else. */
+export async function giveFile(text, name, type) {
+  const f = new File([text], name, { type }); if (navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f] }); return true; } catch (e) { if (e.name === 'AbortError') return false; } }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); return true;
+}

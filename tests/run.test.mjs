@@ -1,4 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs';
+import * as S from '../js/scan.js'; import * as GS from '../js/gesture.js';
 import { loadEngine } from '../scripts/engine-node.mjs'; import * as D from '../js/db.js'; import * as B from '../js/boxlogic.js'; import * as C from '../js/calc.js'; import * as T from '../js/team.js';
 const root = new URL('..', import.meta.url), J = f => JSON.parse(fs.readFileSync(new URL('data/' + f, root)));
 D.index(J('core.json')); D.DB.ranks = J('ranks.json'); const season = J('season.json'); season.formats.forEach(f => D.DB.formats.set(f.id, f)); D.DB.season = season;
@@ -125,4 +126,38 @@ test('Ask: errors are plain, and web search can be missing', async () => {
 test('Ask: answers can’t inject markup, and backups never hold the key', () => {
   const h = A.md('<img src=x onerror=alert(1)> **bold** [a](javascript:alert(1)) [b](https://x.test/"onclick=alert) ⟦1⟧ ⟦9⟧\n\n1. one\n2. two\n\n- a', [['t', 'https://y.test/?a="><script>']]); assert.ok(!/<img|<script|href="javascript|"onclick/.test(h), h); assert.match(h, /<b>bold<\/b>/); assert.match(h, /<ol><li>one<\/li><li>two<\/li><\/ol><ul><li>a<\/li><\/ul>/);
   const s = fs.readFileSync(new URL('js/store.js', root), 'utf8').match(/backup\(\)[^\n]+/)[0]; assert.ok(!/\bai\b|chat/.test(s) && /mem/.test(s));
+});
+test('a scan finds its own Pokémon in the box, and twins stay two', () => {
+  const m = (u, o) => ({ ...mon(u, 'mewtwo', [12, 14, 13], 40), ...o }), box = [m('a', { cd: '2021-03-04' }), m('b', { cd: '2025-05-06' }), mon('c', 'pidgey', [1, 2, 3], 10), { ...mon('d', 'pidgey', [4, 5, 6], 12), sh: 1 }], f = { id: 'mewtwo', iv: [12, 14, 13], cp: box[0].cp, hp: box[0].hp };
+  assert.equal(B.matchScan({ ...f, cd: '2025-05-06' }, box).e.u, 'b'); assert.equal(B.matchScan({ ...f, cd: '2025-05-06' }, box).same, true); const other = B.matchScan({ ...f, cd: '2024-01-01' }, box); assert.ok(!other.e && other.like); assert.equal(B.matchScan({ ...f, cd: '2021-03-04' }, box, new Set(['a'])).e, undefined);
+  const up = { id: 'pidgeotto', iv: [1, 2, 3], cp: 900, hp: 90, sh: 0 }; assert.equal(B.matchScan(up, box).e.u, 'c'); assert.equal(B.matchScan({ ...up, sh: 1 }, box).e, undefined); // grown and evolved
+  const page = { iv: null, cand: [{ id: 'mewtwo', name: 1 }], hp: box[0].hp, cp: +String(box[0].cp).slice(1) }; assert.equal(B.matchScan({ ...page, cd: '2021-03-04' }, box).e.u, 'a'); assert.equal(B.matchScan(page, box).many.length, 2); assert.equal(B.matchScan({ ...page, hp: 7 }, box).e, undefined);
+  assert.ok(B.cpFits(321, 4321) && B.cpFits(null, 10) && !B.cpFits(320, 4321) && !B.cpFits(4321, 4320));
+});
+test('scanner: attacks are read through typos, and they settle look-alike forms', () => {
+  const ky = D.sp('kyurem_black'), pool = ['kyurem_black', 'kyurem_white']; assert.equal(S.matchMove('Dragon Tai1', pool, true), 'DRAGON_TAIL'); assert.equal(S.matchMove('Fusi0n Bolt i', pool, false), 'FUSION_BOLT'); assert.equal(S.matchMove('Frustratlon', ['scyther'], false), 'FRUSTRATION'); assert.equal(S.matchMove('Dragon Tail', pool, false), null); assert.equal(S.matchMove('xqzv', pool, true), null);
+  const cp = C.cpAt(ky.baseStats, [12, 13, 11], 40), hp = C.hpAt(ky.baseStats, [12, 13, 11], 40), cand = B.solve({ cp, hp, iv: [12, 13, 11], text: 'Kyurem' }), o = { exact: false, cand, mv: ['DRAGON_BREATH', 'ICE_BURN', 'FUSION_FLARE'] }; S.settle(o); assert.equal(o.cand[0].id, 'kyurem_white'); assert.equal(o.exact, true);
+  assert.equal(S.settle({ exact: false, cand, mv: ['DRAGON_BREATH', undefined, undefined] }).exact, false);
+});
+test('gesture file: every phrase is there, stays on the screen and moves forward in time', () => {
+  const x = GS.gestureFile({ w: 440, h: 956 }); for (const [, , say] of GS.COMMANDS) assert.ok(x.includes(`<string>${say}</string>`), say); assert.match(x, /<string>RunGesture<\/string>/);
+  for (const d of x.matchAll(/<data>([\s\S]*?)<\/data>/g)) { const b = Buffer.from(d[1].replace(/\s/g, ''), 'base64'); assert.equal(b.toString('latin1', 0, 8), 'bplist00'); const t = b.subarray(-32), n = Number(t.readBigUInt64BE(8)), at = Number(t.readBigUInt64BE(24)); assert.equal(at + n * t[6], b.length - 32); assert.ok(b.includes('AXMutableReplayableGesture')); }
+  for (const kind of ['ivs', 'moves']) for (const pace of Object.values(GS.PACE)) { const l = GS.strokes(kind, 10, 440, 956, pace); assert.equal(l.length, kind === 'ivs' ? 10 : 30); let end = 0; for (const s of l) { assert.ok(s.at > end + .2, 'a pause between strokes'); s.pts.forEach(([a, b, t], i) => assert.ok(a > 20 && a < 420 && b > 60 && b < 900 && (!i || t > s.pts[i - 1][2]))); end = s.at + s.up; } }
+  const l = GS.strokes('ivs', 9, 440, 956, GS.PACE.quick); assert.ok(l[1].at - l[0].at - l[0].up > .7, 'each Pokémon rests long enough to be read');
+});
+test('good raid attackers and shinies are never offered for transfer', () => {
+  const box = [...Array.from({ length: 9 }, (_, i) => mon('r' + i, 'garchomp', [10, i, 5], 35)), ...Array.from({ length: 4 }, (_, i) => mon('p' + i, 'caterpie', [9, i, 9], 5 + i * 3))]; box[10].sy = 1; const { res } = B.evaluate(box), v = box.map(e => res.get(e.u)); assert.ok(v.slice(0, 9).filter(r => r.v !== 'move').length >= 6); assert.ok(v.some(r => /six best/.test(r.why))); assert.equal(res.get('p1').v, 'keep'); assert.ok(box.some(e => /^p[023]/.test(e.u) && res.get(e.u).v === 'move'));
+});
+test('Ask understands how people really word it', async () => {
+  const f = globalThis.fetch; globalThis.fetch = local; try {
+    const box = [mon('n', 'necrozma', [10, 11, 13], 20), mon('a', 'azumarill', [0, 15, 15], 20), ...Array.from({ length: 5 }, (_, i) => mon('p' + i, 'caterpie', [9, i, 9], 5 + i * 3))], ev = B.evaluate(box), st = { maxLv: 50, dust: 500000 }, ctx = { box, ev, settings: st }, T = async q => (await Q.facts(q, box, ev, null, st)), L = async q => (await Q.preload(q, ctx)).map(x => x.tool);
+    assert.match((await T('What move will necromaza need to have moonguist beam after fusing?'))[0].lead, /^No move needed first\. Fuse with Lunala/); assert.equal((await T('What move will necromaza need to have moonguist beam after fusing?'))[0].id, 'necrozma_dawn_wings');
+    for (const q of ['What pokemon should I start powering up?', 'who should I level up', 'best stardust investment']) assert.deepEqual(await L(q), ['power_up_next'], q); assert.ok((await T('What pokemon should I start powering up?')).length);
+    assert.deepEqual(await L('give me a unique team and clean up my storage with a full search list'), ['battle_league', 'clean_up']); const c = (await T('help me clean up my storage'))[0]; assert.ok(c.copy.length && c.copy.every(x => /&cp\d.*&hp\d.*&!shiny&!costume$/.test(x.s))); assert.equal((await T('What would be some good questions to ask you?'))[0].asks.length, 5);
+    const r = await Q.lookup('clean_up', {}, ctx); assert.ok(r.fine_to_transfer > 0 && r._copy.length); assert.ok(!JSON.stringify({ ...r, _copy: 0 }).includes('&cp'));
+  } finally { globalThis.fetch = f; }
+});
+test('Ask: follow-up buttons, and only teams the answer really names get a link', () => {
+  const n = A.takeNotes('Run it. [[ask: How do I play that?]] [[ask: How do I play that?]] [[ask: x]]', []); assert.deepEqual(n.asks, ['How do I play that?']); assert.equal(n.text, 'Run it.'); assert.equal(A.hideNotes('Hi [[ask: How'), 'Hi');
+  const t = [{ f: 'all-1500', ids: ['stunfisk_galarian', 'rillaboom', 'aromatisse'] }, { f: 'all-1500', ids: ['azumarill', 'medicham', 'stunfisk'] }]; assert.deepEqual(A.named('Try **Galarian Stunfisk, Rillaboom and Aromatisse**.', t), [t[0]]); assert.deepEqual(A.named('Rillaboom is great', t), []);
 });

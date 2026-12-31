@@ -1,10 +1,11 @@
 import { DB, sp, full, name, format, rotationsNow, bare } from '../db.js';
-import { $, $$, esc, nm, orb, sheet, toast, copy, n0, kfmt, types, confirmSheet, picker, moveRow, day, hero } from '../ui.js';
+import { $, $$, esc, nm, orb, sheet, toast, copy, n0, kfmt, types, confirmSheet, picker, moveRow, day, hero, dustBar, dustText } from '../ui.js';
 import { store } from '../store.js';
 import { evaluate, specId, costTo, oneStr, safeBatches, uses, own, line } from '../boxlogic.js';
 import { nickname, levelsFor, LEAGUES } from '../calc.js';
 import { openSpecies } from './species.js';
 import { eligible } from '../team.js';
+import { buildPlan } from '../guide.js';
 
 const S = { q: '', v: '', sort: 'new', n: 60, fmt: '', more: '' };
 let EV = null, key = '', root;
@@ -16,7 +17,7 @@ export default {
   async show(el, arg) {
     root = el; if (V[arg]) { S.v = arg; S.n = 60; } document.documentElement.dataset.lg = 'C';
     if (!store.box.length) { el.innerHTML = `<header class="field slim"><h1>Your box</h1><p class="sub">Every Pokémon you own, valued for every league.</p></header><div class="empty"><h3>Nothing here yet</h3><p>Import your Poké Genie export once, then add new catches with screenshots.</p><a class="btn pri" href="#add">Add Pokémon</a></div>`; return; }
-    draw();
+    draw(); if (arg === 'clean') clean(); if (arg === 'plan') plan();
   }
 };
 function draw() {
@@ -24,7 +25,7 @@ function draw() {
   root.innerHTML = `<header class="field slim"><h1>Your box</h1><p class="sub">${n0(store.box.length)} Pokémon, valued for every league and evolution.</p></header>
   <div class="big3" style="margin-top:12px">${Object.entries(V).map(([k, [l]]) => `<button data-v="${k}" aria-pressed="${S.v === k}"><b>${c[k]}</b>${l}</button>`).join('')}</div>
   <div class="scroll"><button class="chip" id="clean">Clean up ${c.move}</button><button class="chip" id="dup">Duplicates</button><button class="chip" id="plan">What to build next</button></div>
-  <div class="pad"><input type="search" id="q" placeholder="Search name, type, or “hundo”, “shadow”, “lucky”" value="${esc(S.q)}" aria-label="Search box" style="margin-bottom:12px"><div class="g2"><label class="f">Sort<select id="so">${[['new', 'Newest added'], ['value', 'PvP value'], ['cp', 'CP'], ['iv', 'IV total'], ['dex', 'Pokédex number'], ['name', 'Name']].map(([k, l]) => `<option value="${k}" ${S.sort === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label><label class="f">Eligible for<select id="fm"><option value="">Any format</option>${[...DB.formats.values()].map(f => `<option value="${f.id}" ${S.fmt === f.id ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}</select></label></div></div><div id="l"></div>`;
+  <div class="pad"><input type="search" id="q" placeholder="Search name, type, or “hundo”, “shadow”, “shiny”" value="${esc(S.q)}" aria-label="Search box" style="margin-bottom:12px"><div class="g2"><label class="f">Sort<select id="so">${[['new', 'Newest added'], ['value', 'PvP value'], ['cp', 'CP'], ['iv', 'IV total'], ['dex', 'Pokédex number'], ['name', 'Name']].map(([k, l]) => `<option value="${k}" ${S.sort === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label><label class="f">Eligible for<select id="fm"><option value="">Any format</option>${[...DB.formats.values()].map(f => `<option value="${f.id}" ${S.fmt === f.id ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}</select></label></div></div><div id="l"></div>`;
   $$('[data-v]', root).forEach(b => b.onclick = () => { S.v = S.v === b.dataset.v ? '' : b.dataset.v; S.n = 60; $$('[data-v]', root).forEach(x => x.setAttribute('aria-pressed', x.dataset.v === S.v)); list(); });
   $('#q', root).oninput = e => { S.q = e.target.value; S.n = 60; list(); }; $('#so', root).onchange = e => { S.sort = e.target.value; list(); }; $('#fm', root).onchange = e => { S.fmt = e.target.value; list(); };
   $('#clean', root).onclick = clean; $('#dup', root).onclick = dups; $('#plan', root).onclick = plan; list();
@@ -34,7 +35,7 @@ function list() {
   const ev = evalBox(), q = S.q.trim().toLowerCase(); let l = store.box.slice();
   if (S.v) l = l.filter(e => ev.res.get(e.u).v === S.v);
   if (S.fmt) { const f = DB.formats.get(S.fmt); l = l.filter(e => { const r = f.rules || {}; if (r.caughtFrom && !(e.cd >= r.caughtFrom)) return false; return ev.res.get(e.u).us.some(u => u.cp === f.cp && !u.over && eligible(sp(u.sid), r, f.cp)); }); }
-  for (const w of q.split(/\s+/).filter(Boolean)) l = l.filter(e => w === 'hundo' ? e.iv.every(x => x === 15) : w === 'shadow' ? e.sh === 1 : w === 'purified' ? e.sh === 2 : w === 'lucky' ? e.lk : full(specId(e)).toLowerCase().includes(w) || sp(e.id).types.includes(w) || line(e.id).some(x => name(x.id).toLowerCase().includes(w)));
+  for (const w of q.split(/\s+/).filter(Boolean)) l = l.filter(e => w === 'hundo' ? e.iv.every(x => x === 15) : w === 'shadow' ? e.sh === 1 : w === 'purified' ? e.sh === 2 : w === 'lucky' ? e.lk : w === 'shiny' ? e.sy : full(specId(e)).toLowerCase().includes(w) || sp(e.id).types.includes(w) || line(e.id).some(x => name(x.id).toLowerCase().includes(w)));
   const val = e => ev.res.get(e.u).lead?.meta || 0, by = { value: (a, b) => val(b) - val(a), cp: (a, b) => b.cp - a.cp, iv: (a, b) => (b.iv[0] + b.iv[1] + b.iv[2]) - (a.iv[0] + a.iv[1] + a.iv[2]), dex: (a, b) => sp(a.id).dex - sp(b.id).dex, name: (a, b) => name(a.id).localeCompare(name(b.id)) }[S.sort]; if (by) l.sort(by);
   $('#l', root).innerHTML = l.length ? `<p class="pad mut sm" style="margin-bottom:8px">${n0(l.length)} shown</p><div class="rows">${l.slice(0, S.n).map(e => row(e, ev.res.get(e.u))).join('')}</div>${l.length > S.n ? '<div class="pad"><button class="btn block" id="m">Show 100 more</button></div>' : ''}` : '<div class="empty"><h3>No matches</h3><p>Clear a filter or search for something else.</p></div>';
   $$('[data-e]', $('#l', root)).forEach(b => b.onclick = () => openEntry(store.box.find(e => e.u === b.dataset.e))); const m = $('#m', root); if (m) m.onclick = () => { S.n += 100; list(); };
@@ -44,7 +45,7 @@ const redraw = () => { if (root?.isConnected && location.hash.startsWith('#box')
 export function openEntry(e) {
   if (!e) return; const r = evalBox().res.get(e.u) || {}, id = specId(e), good = (r.us || uses(e, store.settings.maxLv)).filter(u => u.meta >= 40 || u.id === e.id).sort((a, b) => a.cp - b.cp || b.meta - a.meta);
   const first = r.lead || good[0]; let pick = first;
-  const s = sheet(nm(id), `${hero(id)}<div class="pad row wrap" style="margin-bottom:12px">${types(id)}${r.v ? `<span class="tag ${V[r.v][1]}">${V[r.v][0]}</span>` : ''}${e.lk ? '<span class="tag y">Lucky</span>' : ''}${e.sh === 2 ? '<span class="tag">Purified</span>' : ''}</div>
+  const s = sheet(nm(id), `${hero(id)}<div class="pad row wrap" style="margin-bottom:12px">${types(id)}${r.v ? `<span class="tag ${V[r.v][1]}">${V[r.v][0]}</span>` : ''}${e.lk ? '<span class="tag y">Lucky</span>' : ''}${e.sy ? '<span class="tag y">Shiny</span>' : ''}${e.sh === 2 ? '<span class="tag">Purified</span>' : ''}</div>
   <div class="big3"><div><b>${e.cp}</b>CP</div><div><b>${e.hp}</b>HP</div><div><b style="font-size:23px;line-height:28px">${e.iv.join('/')}</b>IVs</div><div><b>${e.lv}</b>level</div></div>${r.why ? `<p class="note">${esc(r.why)}</p>` : ''}
   <div class="panel"><h3>By league</h3><table class="lg-t"><tr><th>As</th><th>IV rank</th><th>Meta</th><th>To finish</th></tr>${good.map((u, i) => { const c = costTo(e, u), done = u.id === e.id && e.lv >= u.level - .5; return `<tr data-u="${i}" style="cursor:pointer"><td><b>${u.L.name}</b><small>${esc(name(u.id))}</small></td><td class="num">${u.over ? '–' : n0(u.rank)}<small>${u.over ? '' : u.pct.toFixed(1) + '%'}</small></td><td class="num">${u.metaRank ? '#' + u.metaRank : '–'}</td><td class="num">${u.over ? 'Over the cap' : done ? '<span class="good">Done</span>' : kfmt(c.dust) + ' dust'}<small>${u.over || done ? '' : `${c.candy} candy${c.xl ? ` + ${c.xl} XL` : ''}`}</small></td></tr>`; }).join('')}</table></div>
   <div class="panel"><h3>In-game name</h3><p class="sm mut" style="margin:-4px 0 10px">Tap a league above to change the tag.</p><div class="row"><div class="code grow" id="nn" style="font-size:19px"></div><button class="btn small" id="cn">Copy</button></div></div>
@@ -81,11 +82,14 @@ function dups() {
 }
 /* ---------- best use of dust, looking at the coming rotations ---------- */
 async function plan() {
-  const s = sheet('What to build next', '<p class="note">Checking the coming leagues…</p>'), { cur, next } = rotationsNow(), w = new Map(); [cur, ...next].filter(Boolean).slice(0, 5).forEach((r, i) => r.formats.forEach(f => { if (DB.formats.has(f)) w.set(f, (w.get(f) || 0) + 1 / (i + 1)); }));
-  const got = new Map();
-  for (const [f, k] of w) { const F = await format(f).catch(() => null); if (!F) continue; for (const r of F.rank.slice(0, 70)) { const o = own(store.box, r.id, F.info, store.settings.maxLv); if (o.st !== 'build' || o.rk.pct < 94) continue; const key = o.e.u + r.id + F.info.cp, g = got.get(key) || got.set(key, { o, r, fs: [], v: 0 }).get(key); g.fs.push(F.info.name); g.v += k * (r.v - 72) * (1 + (71 - r.r) / 90); } }
-  const l = [...got.values()].map(g => ({ ...g, s: g.v / (1 + (g.o.cost.dust + g.o.cost.xl * 900) / 90000) })).sort((a, b) => b.s - a.s).slice(0, 25);
+  const s = sheet('What to build next', '<p class="note">Checking the coming leagues…</p>'), l = await buildPlan(store.box, store.settings);
   if (!s.el.isConnected) return;
-  s.body.innerHTML = l.length ? `<p class="note">Strongest gains for your dust over the next five rotations, cheapest first when it’s close.</p><div class="rows">${l.map((g, i) => `<button class="sp" data-i="${i}">${orb(g.r.id)}<span class="t"><b>${nm(g.r.id)}</b><small>${esc(g.fs.slice(0, 2).join(', '))}${g.fs.length > 2 ? ` +${g.fs.length - 2}` : ''}<br>From your CP ${g.o.e.cp} ${esc(name(g.o.e.id))}, IV rank ${n0(g.o.rk.rank)}</small></span><span class="v" style="font-size:19px">${kfmt(g.o.cost.dust)}<small>${g.o.cost.candy} candy${g.o.cost.xl ? `<br>${g.o.cost.xl} XL` : ''}</small></span></button>`).join('')}</div>` : '<div class="empty"><h3>You’re set</h3><p>Everything useful you own is already built for the coming leagues.</p></div>';
-  $$('[data-i]', s.body).forEach(b => b.onclick = () => openEntry(l[+b.dataset.i].o.e));
+  if (!l.length) { s.body.innerHTML = '<div class="empty"><h3>You’re set</h3><p>Everything useful you own is already built for the coming leagues.</p></div>'; return; }
+  s.body.innerHTML = `<div class="panel" id="db"></div><p class="note" id="af"></p><div class="rows" id="pl"></div>`;
+  const list = () => {
+    const D = store.settings.dust; let left = D ?? 0, n = 0; const ok = l.map(g => { const can = D != null && g.o.cost.dust <= left; if (can) { left -= g.o.cost.dust; n++; } return can; });
+    $('#af', s.body).textContent = D == null ? 'Strongest gains over the next five rotations, cheapest first when it’s close. Set your Stardust to see what you can afford.' : n ? `You can finish ${n === l.length ? `all ${n}` : n} of these with ${dustText(left)} left over.${n < l.length ? ' Dimmed ones don’t fit after the ones above them.' : ''}` : 'None of these fit yet. The cheapest is ' + dustText(Math.min(...l.map(g => g.o.cost.dust))) + '.';
+    $('#pl', s.body).innerHTML = l.map((g, i) => `<button class="sp ${D != null && !ok[i] ? 'dim' : ''}" data-i="${i}">${orb(g.r.id)}<span class="t"><b>${nm(g.r.id)}</b><small>${esc(g.fs.slice(0, 2).join(', '))}${g.fs.length > 2 ? ` +${g.fs.length - 2}` : ''}<br>From your CP ${g.o.e.cp} ${esc(name(g.o.e.id))}, IV rank ${n0(g.o.rk.rank)}</small></span><span class="v" style="font-size:19px">${kfmt(g.o.cost.dust)}<small>${g.o.cost.candy} candy${g.o.cost.xl ? `<br>${g.o.cost.xl} XL` : ''}</small></span></button>`).join('');
+    $$('[data-i]', s.body).forEach(b => b.onclick = () => openEntry(l[+b.dataset.i].o.e));
+  }; list(); dustBar($('#db', s.body), store.settings.dust, v => { store.settings.dust = v; store.save('settings'); list(); });
 }

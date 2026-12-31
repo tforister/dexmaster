@@ -14,8 +14,10 @@ export default {
   async show(el, arg) {
     root = el; const { cur } = rotationsNow(), live = cur?.formats.filter(f => DB.formats.has(f)) || [];
     if (arg === 'saved') S.mode = 'saved';
+    let ask = null; if (arg?.includes('~')) { const [f, l] = arg.split('~'); arg = f; ask = l.split(',').filter(i => DB.sp.has(i)); if (S.mode === 'saved') S.mode = 'top'; S.list = false; } // a link to one team: #battle-format~a,b,c
     const want = DB.formats.has(arg) ? arg : S.id && DB.formats.has(S.id) ? S.id : DB.formats.has(store.settings.lastFmt) && live.includes(store.settings.lastFmt) ? store.settings.lastFmt : live[0] || 'all-1500';
-    await pickFormat(want); tick = setInterval(() => { const c = $('#ends'); if (c && cur) c.textContent = `Ends in ${until(cur.end)}`; }, 30000);
+    await pickFormat(want); if (ask?.length === 3 && want === arg) { const k = teamKey(ask), t = [...store.teams.filter(x => x.f === want), ...S.F.teams].find(x => teamKey(x.m.map(m => m.id)) === k) || mk([ask], 'solver')[0]; S.shown = [t, ...S.shown.filter(x => teamKey(x.m.map(m => m.id)) !== k)]; drawTeams(); openTeam(t, S.F); }
+    tick = setInterval(() => { const c = $('#ends'); if (c && cur) c.textContent = `Ends in ${until(cur.end)}`; }, 30000);
   }, leave() { clearInterval(tick); }
 };
 async function pickFormat(id, keepScroll) {
@@ -91,6 +93,11 @@ function drawTeams() {
 export function bestTeams(F) {
   const v = t => { const o = store.box.length ? teamOwn(store.box, t.m.map(m => m.id), F.info, store.settings.maxLv) : null; return (o ? (3 - o.missing) * 30 + o.ready * 14 - Math.min(20, o.dust / 40000) : 0) + t.s * .5 + ({ mine: 20, tested: 12, curated: 10 }[t.src] || 0); };
   const l = teamsFor(F).map(t => [v(t), t]).sort((a, b) => b[0] - a[0]).map(x => x[1]), out = [], lead = {}; for (const t of l) { const k = t.m[0].id; if ((lead[k] = (lead[k] || 0) + 1) < 3) out.push(t); if (out.length > 24) break; } return out;
+}
+/* Strong trios without the picks everyone runs, from the box when there is one. */
+export function oddTeams(F) {
+  const usual = new Set([...F.meta.slice(0, 14).map(m => m.id), ...bestTeams(F).slice(0, 6).flatMap(t => t.m.map(m => m.id))].map(plain)), pool = F.rank.filter(r => F.rows[r.id] && !usual.has(plain(r.id)) && (!store.box.length || teamOwn(store.box, [r.id], F.info, store.settings.maxLv).missing === 0)).slice(0, 90).map(r => r.id); if (pool.length < 6) return [];
+  return generate(F, pool, dexOf, { count: 6, seed: 1 + (Date.now() / 6e4 | 0) % 997, perSpecies: 2 }).map(ids => ({ m: ids.map(id => ({ id, mv: F.byId.get(id)?.mv || [] })), s: scoreTeam(F, ids)?.score || 1, src: 'solver' })).sort((a, b) => b.s - a.s);
 }
 export function card(t, i, F = S.F) {
   const ids = t.m.map(m => m.id), o = store.box.length ? teamOwn(store.box, ids, F.info, store.settings.maxLv) : null, sv = store.teams.find(x => x.f === F.info.id && teamKey(x.m.map(m => m.id)) === teamKey(ids));
