@@ -2,7 +2,7 @@ import test from 'node:test'; import assert from 'node:assert/strict'; import fs
 import * as S from '../js/scan.js'; import * as GS from '../js/gesture.js';
 import { loadEngine } from '../scripts/engine-node.mjs'; import * as D from '../js/db.js'; import * as B from '../js/boxlogic.js'; import * as C from '../js/calc.js'; import * as T from '../js/team.js';
 const root = new URL('..', import.meta.url), J = f => JSON.parse(fs.readFileSync(new URL('data/' + f, root)));
-D.index(J('core.json')); D.DB.ranks = J('ranks.json'); const season = J('season.json'); season.formats.forEach(f => D.DB.formats.set(f.id, f)); D.DB.season = season;
+D.index(J('core.json')); D.DB.ranks = J('ranks.json'); D.DB.uses = J('uses.json'); const season = J('season.json'); season.formats.forEach(f => D.DB.formats.set(f.id, f)); D.DB.season = season;
 
 test('battle engine reproduces PvPoke’s published ratings', () => {
   const f = JSON.parse(fs.readFileSync(new URL('fixture.json', import.meta.url))), S = loadEngine(f); let same = 0, close = 0;
@@ -61,7 +61,7 @@ test('guide: fusion and Adventure Effect facts are complete', () => {
   assert.ok(g.noTrade.includes('mew') && g.noTrade.includes('necrozma_dusk_mane') && !g.noTrade.includes('necrozma') && !g.noTrade.includes('melmetal')); assert.equal(g.remote.days, 30);
 });
 test('Ask finds the Pokémon in a question, misspelled or not', () => {
-  const same = (q, ...ids) => assert.deepEqual(Q.spot(q), ids, q); same(NEC, 'necrozma'); same('best moves for shadow mewtwo in master league', 'mewtwo_shadow'); same('how do i beat mega charizard y', 'charizard_mega_y'); same('is alolan ninetails good', 'ninetales_alolan'); same('mr mime or mime jr', 'mr_mime', 'mime_jr'); same('kyrem black fusion', 'kyurem'); same('garchomps vs dragonites', 'garchomp', 'dragonite'); same('nidoran', 'nidoran_female');
+  const same = (q, ...ids) => assert.deepEqual(Q.spot(q), ids, q); same(NEC, 'necrozma'); same('best moves for shadow mewtwo in master league', 'mewtwo_shadow'); same('how do i beat mega charizard y', 'charizard_mega_y'); same('is alolan ninetails good', 'ninetales_alolan'); same('mr mime or mime jr', 'mr_mime', 'mime_jr'); same('kyrem black fusion', 'kyurem_black'); same('Who should I bring to a Tornadus (Therian) raid?', 'tornadus_therian'); same('therian thundurus and incarnate landorus', 'thundurus_therian', 'landorus_incarnate'); same('garchomps vs dragonites', 'garchomp', 'dragonite'); same('nidoran', 'nidoran_female');
   for (const q of ['what should I power up with my stardust', 'My beautiful machine is distance training for an adventure', 'which team should I run in great league', 'how do distance trades work']) same(q);
 });
 test('Ask answers the Necrozma question from the app’s own data', async () => {
@@ -153,7 +153,7 @@ test('Ask understands how people really word it', async () => {
     const box = [mon('n', 'necrozma', [10, 11, 13], 20), mon('a', 'azumarill', [0, 15, 15], 20), ...Array.from({ length: 5 }, (_, i) => mon('p' + i, 'caterpie', [9, i, 9], 5 + i * 3))], ev = B.evaluate(box), st = { maxLv: 50, dust: 500000 }, ctx = { box, ev, settings: st }, T = async q => (await Q.facts(q, box, ev, null, st)), L = async q => (await Q.preload(q, ctx)).map(x => x.tool);
     assert.match((await T('What move will necromaza need to have moonguist beam after fusing?'))[0].lead, /^No move needed first\. Fuse with Lunala/); assert.equal((await T('What move will necromaza need to have moonguist beam after fusing?'))[0].id, 'necrozma_dawn_wings');
     for (const q of ['What pokemon should I start powering up?', 'who should I level up', 'best stardust investment']) assert.deepEqual(await L(q), ['power_up_next'], q); assert.ok((await T('What pokemon should I start powering up?')).length);
-    assert.deepEqual(await L('give me a unique team and clean up my storage with a full search list'), ['battle_league', 'clean_up']); const c = (await T('help me clean up my storage'))[0]; assert.ok(c.copy.length && c.copy.every(x => /&cp\d.*&hp\d.*&!shiny&!costume$/.test(x.s))); assert.equal((await T('What would be some good questions to ask you?'))[0].asks.length, 5);
+    assert.deepEqual(await L('give me a unique team and clean up my storage with a full search list'), ['battle_league', 'clean_up']); const c = (await T('help me clean up my storage'))[0]; assert.ok(c.copy.length && c.copy.every(x => /&cp\d.*&hp\d.*&!shiny&!costume&!background&!favorite$/.test(x.s))); assert.equal((await T('What would be some good questions to ask you?'))[0].asks.length, 5);
     const r = await Q.lookup('clean_up', {}, ctx); assert.ok(r.fine_to_transfer > 0 && r._copy.length); assert.ok(!JSON.stringify({ ...r, _copy: 0 }).includes('&cp'));
   } finally { globalThis.fetch = f; }
 });
@@ -161,3 +161,56 @@ test('Ask: follow-up buttons, and only teams the answer really names get a link'
   const n = A.takeNotes('Run it. [[ask: How do I play that?]] [[ask: How do I play that?]] [[ask: x]]', []); assert.deepEqual(n.asks, ['How do I play that?']); assert.equal(n.text, 'Run it.'); assert.equal(A.hideNotes('Hi [[ask: How'), 'Hi');
   const t = [{ f: 'all-1500', ids: ['stunfisk_galarian', 'rillaboom', 'aromatisse'] }, { f: 'all-1500', ids: ['azumarill', 'medicham', 'stunfisk'] }]; assert.deepEqual(A.named('Try **Galarian Stunfisk, Rillaboom and Aromatisse**.', t), [t[0]]); assert.deepEqual(A.named('Rillaboom is great', t), []);
 });
+test('keep or transfer: a second copy with different attacks is kept, and told which ones', () => {
+  const box = [mon('a', 'corviknight', [0, 15, 14], 20), mon('b', 'corviknight', [1, 14, 15], 20), mon('c', 'corviknight', [15, 2, 3], 20), mon('d', 'corviknight', [14, 3, 1], 20)], { res } = B.evaluate(box), l = box.map(e => res.get(e.u)), second = l.filter(r => r.job?.second);
+  assert.equal(second.length, 1); assert.match(second[0].why, /different attacks/); assert.equal(second[0].job.where, 'Mountain Cup'); const first = l.find(r => r.job?.where === 'Great League'); assert.ok(first && first.job.mv.join() !== second[0].job.mv.join()); assert.ok(l.some(r => r.v === 'move'));
+});
+test('keep or transfer: tags, marks and only copies are safe, and a reason is always given', () => {
+  const box = [mon('a', 'caterpie', [9, 1, 9], 9), mon('b', 'caterpie', [9, 2, 9], 8), mon('c', 'caterpie', [9, 3, 9], 7), mon('d', 'zubat', [3, 4, 5], 6)]; box[1].tg = ['Costume']; box[2].tg = ['Battle'];
+  const tags = [{ n: 'Costume', keep: 1 }, { n: 'Battle', keep: 0 }], a = B.evaluate(box, { tags }).res, b = B.evaluate(box, { tags: [], keepOnly: false }).res; assert.equal(a.get('b').v, 'keep'); assert.match(a.get('b').why, /tagged/); assert.ok(a.get('a').v === 'move' || a.get('c').v === 'move'); assert.notEqual(a.get('d').v, 'move'); for (const r of [...a.values(), ...b.values()]) assert.ok(r.why.length > 5);
+  const g = Q.guardStr({ tags: [{ n: 'Maxed', keep: 1 }, { n: 'D&G', keep: 1 }, { n: '4*', keep: 1 }, { n: 'Battle', keep: 0 }] }); assert.equal(g, '&!shiny&!costume&!background&!favorite&!#Maxed');
+});
+test('raid team: six of your own, one Mega at most, with the attacks to change', async () => {
+  const R = await import('../js/raid.js'), box = [mon('a', 'machamp', [15, 14, 13], 40), mon('b', 'lucario', [15, 14, 13], 40), mon('c', 'conkeldurr', [15, 14, 13], 35), mon('d', 'gengar', [15, 14, 13], 35), mon('e', 'garchomp', [15, 14, 13], 30), mon('f', 'caterpie', [1, 1, 1], 5), mon('g', 'blaziken', [15, 14, 13], 40), mon('h', 'swampert', [15, 15, 13], 40)]; box[0].mv = ['BULLET_PUNCH', 'HEAVY_SLAM', undefined]; box[2].mv = ['FORCE_PALM', 'DYNAMIC_PUNCH', undefined];
+  const l = R.raidParty('dialga', box, { specId: B.specId, elite: D.isElite }); assert.equal(l.length, 6); assert.ok(l.filter(x => x.mega).length <= 1); assert.equal(new Set(l.map(x => x.e.u)).size, 6); assert.ok(!l.some(x => x.e.u === 'f')); assert.deepEqual(l.find(x => x.e.u === 'c').change, []); const m = l.find(x => x.e.u === 'a'); assert.ok(m.change.length && m.known && m.gain > 50);
+  for (const x of l) for (const v of x.change) assert.ok(!D.isElite(x.e.id, v));
+});
+test('Candy is counted per family, and running short changes the plan', async () => {
+  assert.equal(D.candyKey('marowak_alolan'), D.candyKey('cubone')); assert.equal(D.candyKey('azumarill'), D.candyKey('azurill')); assert.equal(D.candyKey('mewtwo_shadow'), 150); assert.equal(D.candyKey('charizard_mega_x'), 4);
+  const f = globalThis.fetch; globalThis.fetch = local; try { const box = [mon('a', 'azumarill', [0, 15, 15], 20), mon('b', 'medicham', [5, 15, 15], 25), mon('c', 'clodsire', [2, 15, 14], 15)]; D.DB.candy = {}; const l = await Q.buildPlan(box, { maxLv: 50 }); assert.ok(l.length && l.every(g => !g.cov)); const k = l[0].o.e; D.DB.candy = { [D.candyKey(k.id)]: { c: 0, x: 0 } }; const m = await Q.buildPlan(box, { maxLv: 50 }), g = m.find(x => x.o.e === k && x.r.id === l[0].r.id); assert.ok(g.s < l[0].s && g.cov.shortC > 0 && !g.cov.ok); const rich = (await Q.buildPlan(box, { maxLv: 50, rareC: 5000, rareX: 500 })).find(x => x.o.e === k && x.r.id === l[0].r.id); assert.ok(rich.cov.ok && rich.cov.useC > 0 && rich.s > g.s); } finally { globalThis.fetch = f; D.DB.candy = {}; }
+});
+test('Combo gesture: page and attacks, then the reverse, two at a time', () => {
+  for (const n of [2, 10]) { const l = GS.strokes('combo', n, 440, 956, GS.PACE.steady); let end = 0; for (const s of l) { assert.ok(s.at >= end, 'in order'); s.pts.forEach(([a, b]) => assert.ok(a > 10 && a < 430 && b > 60 && b < 900)); end = s.at + s.up; } }
+  assert.ok(GS.gestureFile({ w: 440, h: 956, only: 'combo' }).includes('<string>Combo one</string>'));
+});
+test('an update is announced: versions agree, and every link in What’s new goes somewhere', async () => {
+  const N = await import('../js/news.js'), pkg = JSON.parse(fs.readFileSync(new URL('package.json', root))), sw = fs.readFileSync(new URL('sw.js', root), 'utf8'); assert.ok(pkg.version.startsWith(N.VERSION)); assert.ok(sw.includes(`dm-v${N.VERSION}`)); assert.equal(N.NEWS[0].v, N.VERSION);
+  for (const n of N.NEWS) for (const [t, d, go, at] of n.items) { assert.ok(t && d && at); assert.match(go, /^#(home|ask|battle|box|dex|add|more|raids)(-[\w~]+)?$/); }
+});
+/* A plain page to draw on: white card, dark green above it. */
+const canvas = (W, H) => { const data = new Uint8ClampedArray(W * H * 4).fill(255), im = { data, width: W, height: H, set: (x, y, c) => { x = Math.round(x); y = Math.round(y); if (x >= 0 && y >= 0 && x < W && y < H) { const i = (y * W + x) * 4; data[i] = c[0]; data[i + 1] = c[1]; data[i + 2] = c[2]; } }, box: (x0, y0, x1, y1, c) => { for (let y = Math.round(y0); y < y1; y++) for (let x = Math.round(x0); x < x1; x++) im.set(x, y, c); }, disc: (cx, cy, r, c) => { for (let y = Math.floor(cy - r); y <= cy + r; y++) for (let x = Math.floor(cx - r); x <= cx + r; x++) if (Math.hypot(x - cx, y - cy) <= r) im.set(x, y, c); } }; return im; };
+test('scanner: the level comes off the arc, even when nothing else is readable', () => {
+  const W = 540, H = 1173, hy = W * .985; for (const [lv, tint] of [[50, [255, 255, 255]], [46, [255, 255, 255]], [25.5, [205, 190, 235]], [12, [255, 255, 255]]]) {
+    const im = canvas(W, H); im.box(0, 0, W, W * .73, [40, 80, 60]); const f = (C.cpmAt(lv) - C.cpmAt(1)) / (C.cpmAt(50) - C.cpmAt(1)), A = .0553, at = q => { const a = A + q * (Math.PI - 2 * A); return [W * .4997 - Math.cos(a) * W * .4144, hy - W * .3407 - Math.sin(a) * W * .4144]; };
+    for (let q = 0; q <= 1; q += .0008) { const [x, y] = at(q); im.disc(x, y, 1.6, q < f ? [255, 255, 255] : [90, 120, 105]); } im.disc(...at(f), W * .0085, tint); im.disc(W * .5, W * .42, W * .17, [250, 250, 250]); // a white Pokémon in the middle
+    const g = S.gauge(im, hy, false); assert.ok(g !== null && Math.abs(g - f) < .006, `level ${lv}: ${g} for ${f}`);
+  }
+  const none = canvas(W, H); none.box(0, 0, W, W * .73, [40, 80, 60]); assert.equal(S.gauge(none, hy, false), null);
+});
+test('scanner: Voice Control’s grey dots are taken off, and nothing else is touched', () => {
+  const W = 540, H = 1173; { const pt = 440, im = canvas(W, H), [fx, fy] = GS.RESTS[0], cx = fx * W - .4, cy = fy * H, r = 23.33 / pt * W; im.box(W * .25, cy - 4, W * .75, cy + 5, [97, 232, 176]); im.box(cx - 14, cy + 10, cx + 14, cy + 14, [60, 90, 100]); const was = im.data.slice(); assert.equal(S.undot(im, W, H), 0); assert.deepEqual(im.data, was);
+    for (let y = Math.floor(cy - r); y <= cy + r; y++) for (let x = Math.floor(cx - r); x <= cx + r; x++) if (Math.hypot(x - cx, y - cy) <= r) { const i = (y * W + x) * 4; for (let q = 0; q < 3; q++) im.data[i + q] = im.data[i + q] * .255 + 39; } assert.equal(S.findHp(im), null); assert.ok(S.undot(im, W, H) >= 1); assert.ok(S.findHp(im)); let off = 0; for (let y = Math.floor(cy - r * .8); y <= cy + r * .8; y++) for (let x = Math.floor(cx - r * .4); x <= cx + r * .4; x++) { const i = (y * W + x) * 4; off = Math.max(off, Math.abs(im.data[i] - was[i])); } assert.ok(off < 6, `off by ${off}`); }
+});
+test('covered CP: the attacks pick the form', () => {
+  const p = D.sp('zacian_crowned_sword').baseStats, h = D.sp('zacian_hero').baseStats, iv = [15, 15, 15], cp = C.cpAt(p, iv, 50), o = { iv, iv0: iv, hp: C.hpAt(p, iv, 50), text: 'Zacian', exact: false, cand: B.solve({ cp: null, hp: C.hpAt(p, iv, 50), iv, text: 'Zacian' }), forms: [{ id: 'zacian_hero', cp: C.cpAt(h, iv, 50) }, { id: 'zacian_crowned_sword', cp }] };
+  assert.ok(!S.settle({ ...o, mv: ['METAL_CLAW', 'CLOSE_COMBAT'] }).cp); const s = S.settle({ ...o, mv: ['METAL_CLAW', 'BEHEMOTH_BLADE', 'CLOSE_COMBAT'] }); assert.equal(s.cp, cp); assert.equal(s.cand[0].id, 'zacian_crowned_sword'); assert.equal(s.exact, true);
+  const wrong = S.settle({ ...o, cp: C.cpAt(h, iv, 50), exact: true, cand: [{ id: 'zacian_hero', name: 1, exact: true }], mv: ['METAL_CLAW', 'BEHEMOTH_BLADE', 'CLOSE_COMBAT'] }); assert.equal(wrong.cp, cp);
+});
+test('Candy: your own first, then spare Candy for XL, then Rare Candy', async () => {
+  const Y = await import('../js/candy.js'); const id = 'azumarill'; D.DB.candy = { [D.candyKey(id)]: { c: 250, x: 5 } }; const v = Y.cover(id, { candy: 100, xl: 10 }, { c: 0, x: 4 }); assert.equal(v.swap, 1); assert.equal(v.useX, 4); assert.ok(v.ok); assert.match(Y.coverText(v), /Trade in 100 spare Candy for 1 XL\. Use 4 Rare XL Candy\./);
+  const w = Y.cover(id, { candy: 300, xl: 0 }, { c: 20, x: 0 }); assert.equal(w.shortC, 30); assert.ok(!w.ok); assert.match(Y.coverText(w), /Use 20 Rare Candy\. Still 30 Candy short\./); assert.equal(Y.cover('mewtwo', { candy: 1, xl: 0 }, { c: 0, x: 0 }), null); assert.equal(Y.coverText(Y.cover(id, { candy: 10, xl: 0 }, { c: 9, x: 9 })), ''); D.DB.candy = {};
+});
+test('every evolution counts: a split evolution is judged for each branch', () => {
+  const { res } = B.evaluate([mon('p', 'poliwag', [0, 15, 14], 10), mon('e', 'eevee', [1, 14, 15], 10), mon('d', 'duskull', [0, 14, 15], 10)]), ids = u => new Set(res.get(u).best.map(b => b.sid)); assert.ok(ids('p').has('poliwrath') || ids('p').has('politoed')); assert.ok(ids('e').size > 1, [...ids('e')].join()); for (const u of ['p', 'e', 'd']) assert.ok(res.get(u).us.length > 3);
+});
+

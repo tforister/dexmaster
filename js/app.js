@@ -1,5 +1,6 @@
 import { init, DB, load, rotationsNow } from './db.js';
-import { $, $$, esc, closeAll, toast } from './ui.js';
+import { $, $$, esc, closeAll, toast, sheet } from './ui.js';
+import { VERSION, NEWS } from './news.js';
 import { store } from './store.js';
 import home from './views/home.js'; import battle from './views/battle.js'; import meta from './views/meta.js'; import add from './views/add.js'; import box from './views/box.js'; import ask from './views/ask.js'; import more from './views/more.js';
 const V = { home, battle, meta, add, ask, box, more };
@@ -15,13 +16,25 @@ function route() {
 function fail(e) { console.error(e); view.innerHTML = `<div class="empty" style="padding-top:26vh"><h3>This screen didn’t load</h3><p>${esc(e.message || e)}</p><button class="btn pri" onclick="location.reload()">Try again</button></div>`; }
 store.onfull = () => toast('This browser is out of storage. Export a backup from Tools.');
 init().then(() => {
-  addEventListener('hashchange', route); route();
+  DB.candy = store.candy;
+  addEventListener('hashchange', route); route(); if (!store.settings.seen && !store.box.length && !store.mem.length) { store.settings.seen = VERSION; store.save('settings'); } setTimeout(() => { if (!location.hash || location.hash === '#home') whatsNew(); }, 900);
   // Save this week's and next week's formats for offline use, one at a time, once the first screen is up.
   setTimeout(async () => { const { cur, next } = rotationsNow(), f = new Set([cur, next[0]].filter(Boolean).flatMap(r => r.formats).filter(x => DB.formats.has(x))); for (const x of [...[...f].map(i => `formats/${i}.json`), 'raids.json', 'events.json', 'rocket.json', 'guide.json', 'guide-notes.json', 'field.json']) await load(x).catch(() => { }); }, 5000);
 }).catch(fail);
+/* An update downloads in the background. This says so, and offers to switch right away. */
+let asked = false;
+function updateReady() { if (asked) return; asked = true; const show = () => sheet('A new version is ready', `<div class="pad" style="display:grid;gap:12px"><p>Close DexMaster completely and open it again to get it. Swipe up from the bottom of the screen, then swipe the app away. Or do it from here.</p><button class="btn pri" id="un">Update now</button><button class="btn" data-close>Later</button></div>`, s => { $('#un', s.el).onclick = () => location.reload(); }); const quiet = () => !$('#sheet-root').children.length && !$('#stop') && !document.activeElement?.matches?.('input,textarea'); if (quiet()) show(); else { const t = setInterval(() => { if (quiet()) { clearInterval(t); show(); } }, 3000); } } // never in the middle of a scan or a message
+/* After the switch: what's new and where it is. Someone brand new doesn't need a list of changes. */
+export function whatsNew(all) {
+  const seen = store.settings.seen, num = v => String(v || '0').split('.').reduce((s, x) => s * 1000 + +x, 0); if (!all) { if (seen === VERSION) return; store.settings.seen = VERSION; store.save('settings'); }
+  const l = NEWS.filter(n => all || num(n.v) > num(seen)).slice(0, all ? 9 : 2); if (!l.length) return;
+  sheet(`What’s new in ${l[0].v}`, l.map((n, k) => `${k ? `<div class="sec"><h2>${n.v}</h2></div>` : ''}<div class="rows">${n.items.map(([t, d, go, at]) => `<a class="sp" href="${go}"><span class="t"><b>${esc(t)}</b><small>${esc(d)}</small><small class="where">${esc(at)}</small></span><span class="tag b">Show me</span></a>`).join('')}</div>`).join('') + '<div class="pad" style="margin-top:14px"><button class="btn block" data-close>Got it</button></div>');
+}
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   navigator.serviceWorker.register('sw.js').then(r => {
-    r.addEventListener('updatefound', () => { const n = r.installing; n?.addEventListener('statechange', () => { if (n.state === 'installed' && navigator.serviceWorker.controller) toast('DexMaster was updated. Reopen it to use the new version.'); }); });
+    const watch = n => n?.addEventListener('statechange', () => { if (n.state === 'installed' && navigator.serviceWorker.controller) updateReady(); });
+    watch(r.installing); r.addEventListener('updatefound', () => watch(r.installing));
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update().catch(() => { }); }); // iPhones keep the app in memory for days
   }).catch(() => { });
 }
 navigator.storage?.persist?.().catch?.(() => { });

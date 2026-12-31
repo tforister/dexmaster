@@ -41,8 +41,20 @@ function drag(at, [x0, y0], [x1, y1], sec, hold = 0) { // hold keeps the finger 
 }
 /* ivs: appraisal open, swipe to the next. moves: scroll to the attacks in two steps, then swipe; the game goes back to the top by itself. */
 export const PACE = { quick: 1.05, steady: 1.4 };
+/* combo: both at once, two Pokémon at a time, so the appraisal opens and closes only once per pair.
+   first: rest at the top, scroll to the attacks, tap the appraise medal (which also jumps back to the top), swipe with it open.
+   second: read the appraisal, tap it away on the Pokémon itself, rest, scroll to the attacks, swipe. */
+const MEDAL = [.858, .8426], AWAY = [.5, .27], tap = (at, x, y) => ({ at, pts: [[x, y, 0], [x, y + .3, .035], [x, y, .07]], up: .09 });
+/* Where the fingers end up. iOS leaves a grey dot at each of these while a gesture plays; the scanner removes them. */
+export const RESTS = [[.24, .45], [.24, .5], [.16, .52], MEDAL, AWAY];
 export function strokes(kind, count, w, h, pace = PACE.steady) {
   const out = []; let t = .3; const swipe = () => { out.push(drag(t, [w * .84, h * .52], [w * .16, h * .52], .2)); };
+  const k0 = pace / PACE.steady, down = () => { out.push(drag(t, [w * .24, h * .8], [w * .24, h * .45], .32, .14)); t += .48 + .68 * k0; out.push(drag(t, [w * .24, h * .8], [w * .24, h * .5], .3, .14)); t += .46 + .62 * k0; };
+  if (kind === 'combo') {
+    for (let i = 0; i < count; i++) {
+      if (i % 2 === 0) { t += .6 * k0; down(); out.push(tap(t, w * MEDAL[0], h * MEDAL[1])); t += .55 + .95 * k0; swipe(); t += .62; } else { t += .75 * k0; out.push(tap(t, w * AWAY[0], h * AWAY[1])); t += .6 + .6 * k0; down(); swipe(); t += .62; }
+    } return out;
+  }
   for (let i = 0; i < count; i++) {
     if (kind === 'ivs') { swipe(); t += pace; continue; }
     const k = pace / PACE.steady; t += .55 * k; out.push(drag(t, [w * .24, h * .8], [w * .24, h * .45], .32, .14)); t += .5 + .65 * k; out.push(drag(t, [w * .24, h * .8], [w * .24, h * .5], .3, .14)); t += .48 + .6 * k; swipe(); t += .45;
@@ -51,12 +63,12 @@ export function strokes(kind, count, w, h, pace = PACE.steady) {
 }
 export const secondsFor = (kind, count, pace) => { const s = strokes(kind, count, 400, 800, pace), l = s[s.length - 1]; return Math.round(l.at + l.up); };
 /* No numbers in the phrases beyond “one”: “ten” never worked on a real iPhone, most likely because iOS writes it down as 10. */
-export const COMMANDS = [['ivs', 1, 'Scan one'], ['ivs', 10, 'Scan small'], ['ivs', 25, 'Scan medium'], ['ivs', 50, 'Scan large'], ['ivs', 100, 'Scan giant'], ['moves', 1, 'Attack one'], ['moves', 10, 'Attack small'], ['moves', 25, 'Attack medium'], ['moves', 50, 'Attack large']];
+export const COMMANDS = [['ivs', 1, 'Scan one'], ['ivs', 10, 'Scan small'], ['ivs', 25, 'Scan medium'], ['ivs', 50, 'Scan large'], ['ivs', 100, 'Scan giant'], ['combo', 2, 'Combo one'], ['combo', 10, 'Combo small'], ['combo', 26, 'Combo medium'], ['combo', 50, 'Combo large'], ['moves', 1, 'Attack one'], ['moves', 10, 'Attack small'], ['moves', 25, 'Attack medium'], ['moves', 50, 'Attack large']];
 /* ---------- the file ---------- */
 const b64 = u => { let s = ''; for (let i = 0; i < u.length; i += 3) s += btoa(String.fromCharCode(...u.subarray(i, i + 3))); return s.replace(/(.{76})/g, '$1\n'); };
 const xml = s => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])), uuid = () => (crypto.randomUUID?.() || '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (+c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> +c / 4).toString(16))).toUpperCase();
-export function gestureFile({ w, h, pace = PACE.steady, lang = 'en_US', now = Date.now() / 1000 }) {
-  const t = now - EPOCH, iso = new Date(now * 1000).toISOString().slice(0, 19) + 'Z', cmds = COMMANDS.map(([kind, n, say], i) => { const id = `Custom.${(t + i).toFixed(6)}`; return `\t\t<key>${id}</key>
+export function gestureFile({ w, h, pace = PACE.steady, lang = 'en_US', now = Date.now() / 1000, only = null }) {
+  const t = now - EPOCH, iso = new Date(now * 1000).toISOString().slice(0, 19) + 'Z', cmds = COMMANDS.filter(c => !only || c[0] === only).map(([kind, n, say], i) => { const id = `Custom.${(t + i).toFixed(6)}`; return `\t\t<key>${id}</key>
 \t\t<dict>
 \t\t\t<key>CommandID</key>\n\t\t\t<string>${id}</string>
 \t\t\t<key>ConfirmationRequired</key>\n\t\t\t<false/>

@@ -8,7 +8,7 @@ import { generate, scoreTeam, assignRoles, legalTeam, eligible, baseId, isMega }
 import { buildGuide } from './build-guide.mjs';
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), OUT = path.join(ROOT, 'data');
 const li = process.argv.indexOf('--local'), LOCAL = li > 0 ? process.argv[li + 1] : null, FORCE = process.argv.includes('--force');
-const ENGINE_REV = 'e4'; // bump when scoring or matrix logic changes, to force a rebuild
+const ENGINE_REV = 'e5'; // bump when scoring or matrix logic changes, to force a rebuild
 const RAW = 'https://raw.githubusercontent.com/';
 async function get(rel, optional) {
   const [src, ...rest] = rel.split(':'), f = rest.join(':');
@@ -168,14 +168,19 @@ for (const [id, F] of wanted) {
   const gmv = new Map((group || []).map(x => [x.speciesId, [x.fastMove, ...x.chargedMoves]]));
   const usage = new Map((an?.performers || []).map(x => [x.pokemon.split(' ')[0], x.games]));
   const maxU = Math.max(1, ...usage.values());
-  const meta = metaIds.map(i => ({ id: i, w: +(.35 + Math.max(0, (by.get(i).score - 70) / 25) * .5 + .4 * Math.sqrt((usage.get(i) || 0) / maxU)).toFixed(2) }));
+  /* Opponents count for how often people really bring them. Checked 2026-12-31 against PvPoke's recorded battles: a Pokémon's
+     average result against what people use tracked its real results (r .43 Great, .51 Master); its ranking position didn't (-.09, .12). */
+  const meta = metaIds.map(i => ({ id: i, w: +(.2 + Math.max(0, (by.get(i).score - 70) / 25) * .3 + .9 * Math.sqrt((usage.get(i) || 0) / maxU)).toFixed(2) }));
+  /* Track record: how teams with this Pokémon did in those battles, pulled toward average when there are few games. */
+  const acc = new Map(); for (const x of an?.performers || []) { const i = x.pokemon.split(' ')[0], a = acc.get(i) || [0, 0]; acc.set(i, [a[0] + x.games, a[1] + x.games * x.teamScore]); }
+  const allG = [...acc.values()].reduce((s, a) => s + a[0], 0), base = allG ? [...acc.values()].reduce((s, a) => s + a[1], 0) / allG : 500, rec = Object.fromEntries([...acc].filter(([i]) => by.has(i)).map(([i, [g, t]]) => [i, +((t / g - base) * g / (g + 150)).toFixed(1)]));
   const presets = (tm?.presets || []).map(t => t.pokemon.map(p => ({ id: p.speciesId, moves: [p.fastMove, ...p.chargedMoves].filter(m => m && m !== 'none') })));
   const tested = (an?.teams || []).map(t => ({ m: t.team.split('|').map(parseTested), games: t.games, ts: t.teamScore })).filter(t => t.m.every(Boolean));
   const rowIds = [...new Set([...rk.slice(0, 260).map(r => r.speciesId), ...metaIds, ...presets.flat().map(p => p.id), ...tested.flatMap(t => t.m.map(x => x.id))])].filter(i => by.has(i));
   const spec = i => ({ id: i, moves: by.get(i).moveset }), cols = metaIds.map(i => ({ id: i, moves: gmv.get(i)?.length > 2 && !isMega(i) ? gmv.get(i) : by.get(i).moveset }));
   const mats = [0, 1, 2].map(s => S.matrix(F.cp, rowIds.map(spec), cols, s));
   const rows = {}; rowIds.forEach((i, r) => rows[i] = metaIds.map((_, c) => Math.round((mats[0][r][c] + 2 * mats[1][r][c] + mats[2][r][c]) / 40)));
-  const fmt = { meta, rows, byId: new Map(rk.map(r => [r.speciesId, { s: r.scores }])) };
+  const fmt = { meta, rows, rec, byId: new Map(rk.map(r => [r.speciesId, { s: r.scores }])) };
 
   const pool = rk.filter(r => r.score >= 60).slice(0, 80).map(r => r.speciesId);
   let q = 12345; const rnd = n => (q = q * 48271 % 2147483647) % n, raws = [];
@@ -183,6 +188,7 @@ for (const [id, F] of wanted) {
   const mu = raws.reduce((a, b) => a + b, 0) / raws.length, top = Math.max(...generate(fmt, pool, dexOf, { count: 6 }).map(t => scoreTeam(fmt, t).raw));
   fmt.scale = [+mu.toFixed(2), +top.toFixed(2)];
   const prior = i => (by.get(i).score - 80) * .04;
+  const fair = t => (t.ts - 500) * t.games / (t.games + 60); // 17 lucky games shouldn't beat 200 good ones
   const teams = [], seen = new Set();
   const add = (ms, extra) => {
     const ids = ms.map(m => m.id), k = [...ids].sort().join('|');
@@ -190,18 +196,29 @@ for (const [id, F] of wanted) {
     const s = scoreTeam(fmt, ids); if (!s) return;
     seen.add(k); teams.push({ m: ms.map(m => ({ id: m.id, mv: m.moves?.length > 1 ? m.moves : by.get(m.id).moveset })), s: s.score, ...extra });
   };
-  tested.sort((a, b) => b.ts - a.ts).forEach(t => add(t.m, { src: 'tested', games: t.games, ts: Math.round(t.ts) }));
+  tested.sort((a, b) => fair(b) - fair(a)).forEach(t => add(t.m, { src: 'tested', games: t.games, ts: Math.round(t.ts) }));
   presets.forEach(t => add(t, { src: 'curated' }));
   for (let sd = 1; sd < 4; sd++) generate(fmt, pool, dexOf, { count: 14, seed: sd * 77, avoid: seen, perSpecies: 3, prior }).forEach(t => add(t.map(i => ({ id: i })), { src: 'solver' }));
 
   const info = { id, name: F.name, cp: F.cp, cup: F.cup, text: F.text, warn: F.warn, rules, estimated, from: estimated ? F.from : undefined, n: rk.length, teams: teams.length, sig, updated: today, testedOn: an?.properties?.lastUpdated?.replace(/\s+/g, ' ') };
-  write(`formats/${id}.json`, { info, scale: fmt.scale, meta, rows, teams, rank: rk.map(r => ({ id: r.speciesId, v: r.score, s: r.scores.map(Math.round), mv: r.moveset, w: r.matchups?.map(m => [m.opponent, m.rating]), l: r.counters?.map(m => [m.opponent, m.rating]), note: r.editorNotes || undefined })) });
+  write(`formats/${id}.json`, { info, scale: fmt.scale, meta, rec, rows, teams, rank: rk.map(r => ({ id: r.speciesId, v: r.score, s: r.scores.map(Math.round), mv: r.moveset, w: r.matchups?.map(m => [m.opponent, m.rating]), l: r.counters?.map(m => [m.opponent, m.rating]), note: r.editorNotes || undefined })) });
   index.push(info);
   console.log(id, `${rk.length} ranked, ${rowIds.length}×${metaIds.length} matrix, ${teams.length} teams, ${((Date.now() - t0) / 1000).toFixed(0)}s${estimated ? ' (estimated)' : ''}`);
 }
 const ranks = {}; // compact rank lookup for the box: cap -> species -> [rank, score]
 for (const [k, f] of [['500', 'little-500'], ['1500', 'all-1500'], ['2500', 'all-2500'], ['10000', 'all-10000'], ['m1500', 'mega-1500'], ['m2500', 'mega-2500'], ['m10000', 'mega-10000']]) { const d = read(`formats/${f}.json`); if (d) ranks[k] = Object.fromEntries(d.rank.map((r, i) => [r.id, [i + 1, r.v]])); }
 write('ranks.json', ranks);
+/* Every use the app knows, for deciding what to keep: each format's ranking with its best attacks, and the best of each type per CP cap,
+   because themed cups come and go and usually limit types. */
+{
+  const F = [], M = [], U = {}, T = {}, mi = m => { let i = M.indexOf(m); if (i < 0) i = M.push(m) - 1; return i; };
+  for (const i of index) {
+    const d = read(`formats/${i.id}.json`); if (!d) continue; const k = F.push({ id: i.id, name: i.name, cp: i.cp, est: i.estimated ? 1 : 0 }) - 1, n = d.rank.length;
+    d.rank.forEach((r, j) => { if (r.v >= 78 || j < Math.min(40, n * .12)) (U[r.id] ||= []).push([k, j + 1, Math.round(r.v), r.mv.map(mi)]); });
+  }
+  for (const [cp, f] of [[500, 'little-500'], [1500, 'all-1500'], [2500, 'all-2500'], [10000, 'all-10000']]) { const d = read(`formats/${f}.json`), n = {}; if (d) for (const r of d.rank) { if (r.v < 72) break; for (const t of P.get(r.id)?.types || []) if (t !== 'none' && (n[t] = (n[t] || 0) + 1) <= 6) (T[r.id] ||= []).push([cp, t, n[t], Math.round(r.v), r.mv.map(mi)]); } }
+  write('uses.json', { formats: F, moves: M, uses: U, types: T });
+}
 index.forEach(i => i.live = live.has(i.id));
 write('season.json', { season: R.season, checked: R.checked, rotations, formats: index });
 let commit = null; try { if (LOCAL) commit = null; else commit = (await (await fetch('https://api.github.com/repos/pvpoke/pvpoke/commits/master')).json())?.commit?.committer?.date; } catch { }

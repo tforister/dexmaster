@@ -2,8 +2,25 @@
 // Everything is located from the HP bar, so it works at any scroll position: the three appraisal bars are measured
 // from pixels; CP, HP, name, moves and catch date are read as text; Shadow comes from the magenta "Shadow Bonus" tags,
 // the Purify button or Frustration. Each read is then checked against the game's own CP formula and move lists.
-import { DB, sp, bare } from './db.js';
-import { solve } from './boxlogic.js';
+import { DB, sp, bare, family, candyKey } from './db.js';
+import { solve, cpFits } from './boxlogic.js';
+import { RESTS } from './gesture.js';
+import { cpmAt } from './calc.js';
+
+/* While Voice Control plays a gesture, iOS leaves a see-through grey dot wherever a finger last was, and it can sit on the
+   HP bar or the attacks. The dots are a known size, shade and place (see RESTS), so what's under them can be brought back. */
+const DOT = { keep: .255, add: 39, r: [440, 430, 414, 402, 392, 375, 360].map(w => 23.33 / w) }; let dotR = 0; // 47 points across on every iPhone, so its share of the width depends on the screen
+export function undot(im, W, H, ox = 0, oy = 0, spots = RESTS) {
+  const d = im.data, w = im.width, h = im.height; let n = 0;
+  const at = (x, y) => { x = Math.round(x) - ox; y = Math.round(y) - oy; return x < 0 || y < 0 || x >= w || y >= h ? -1 : (y * w + x) * 4; };
+  const fits = (cx, cy, r) => { let seen = 0, yes = 0; for (let k = 0; k < 40; k++) { const c = Math.cos(k * Math.PI / 20), s = Math.sin(k * Math.PI / 20), a = at(cx + c * (r * .955 - .5), cy + s * (r * .955 - .5)), b = at(cx + c * (r * 1.045 + 1), cy + s * (r * 1.045 + 1)); if (a < 0 || b < 0 || Math.max(d[b], d[b + 1], d[b + 2]) < 100) continue; seen++; if (Math.abs(d[a] - d[b] * DOT.keep - DOT.add) < 18 && Math.abs(d[a + 1] - d[b + 1] * DOT.keep - DOT.add) < 18 && Math.abs(d[a + 2] - d[b + 2] * DOT.keep - DOT.add) < 18) yes++; } return seen < 14 ? 0 : yes / seen; };
+  for (const [fx, fy] of spots) {
+    const cx = fx * W - .4, cy = fy * H; let best = [0, 0]; for (const f of dotR ? [dotR] : DOT.r) { const q = fits(cx, cy, f * W); if (q > best[0]) best = [q, f]; } if (best[0] < .55) continue; if (best[0] > .8) dotR = best[1]; n++; const r = best[1] * W;
+    for (let y = Math.floor(cy - r - 1); y <= cy + r + 1; y++) for (let x = Math.floor(cx - r - 1); x <= cx + r + 1; x++) { const i = at(x, y); if (i < 0) continue; const c = Math.min(1, Math.max(0, r + .5 - Math.hypot(x - cx, y - cy))); if (!c) continue; const k = 1 - (1 - DOT.keep) * c, add = DOT.add * c; for (let q = 0; q < 3; q++) d[i + q] = Math.max(0, Math.min(255, (d[i + q] - add) / k)); }
+  }
+  return n;
+}
+const undotCanvas = c => { const x = c.getContext('2d', { willReadFrequently: true }), W = c.width, H = c.height, r = Math.ceil(.075 * W) + 2; for (const p of RESTS) { const ox = Math.max(0, Math.round(p[0] * W) - r), oy = Math.max(0, Math.round(p[1] * H) - r), im = x.getImageData(ox, oy, Math.min(W - ox, 2 * r), Math.min(H - oy, 2 * r)); if (undot(im, W, H, ox, oy, [p])) x.putImageData(im, ox, oy); } };
 
 const orange = (r, g, b) => r > 195 && g > 95 && g < 205 && b < 140 && r - b > 75 && r - g > 25 && g - b > 35;
 const red = (r, g, b) => r > 185 && g > 75 && g < 165 && b > 75 && b < 175 && r - g > 45 && Math.abs(g - b) < 38;
@@ -99,6 +116,23 @@ export function shadowPage({ data, width: W, height: H }, hy) {
 }
 /* "LUCKY POKÉMON" in green between the name and the bar pushes the name up. */
 export function isLucky({ data, width: W }, hy) { let n = 0; for (let y = Math.floor(hy - W * .068); y < hy - W * .03; y++) for (let x = Math.round(W * .34); x < W * .66; x++) { const i = (y * W + x) * 4, r = data[i], g = data[i + 1], b = data[i + 2]; if (g > 165 && g - r > 55 && g - b > 45) n++; } return n > W * .22; }
+/* The Best Buddy ribbon left of the name: a yellow heart on red. Other text there is dark. */
+export function isBuddy({ data, width: W }, hy, lucky) { const y0 = hy - W * (lucky ? .117 : .067); let gold = 0, red = 0; for (let y = Math.floor(y0 - W * .036); y < y0 + W * .036; y++) for (let x = Math.round(W * .06); x < W * .6; x++) { const i = (y * W + x) * 4, r = data[i], g = data[i + 1], b = data[i + 2]; if (r > 215 && g > 170 && b < 110) gold++; else if (r > 200 && g < 140 && b < 150 && r - g > 80) red++; } return gold > W * W * .0004 && red > W * W * .0004; }
+/* The level gauge: a white dot on the half circle behind the Pokémon. Gives the level even when the CP is covered.
+   Returns how far along it is, 0 to 1, or null when something hides it. */
+export function gauge({ data, width: W, height: H }, hy, lucky, dbg) {
+  const cx = W * .4997, cy = hy - W * (lucky ? .3913 : .3407), A0 = .0553, lum = (x, y) => { x = Math.round(x); y = Math.round(y); if (x < 0 || y < 0 || x >= W || y >= H) return 0; const i = (y * W + x) * 4; return Math.min(data[i], data[i + 1], data[i + 2]); }, hit = [];
+  for (let k = -4; k <= 604; k++) {
+    const f = k / 600, a = A0 + f * (Math.PI - 2 * A0), ux = -Math.cos(a), uy = -Math.sin(a); let top = 0;
+    for (let dr = -.0085; dr <= .0025; dr += .0018) {
+      const R = W * (.4144 + dr), px = cx + ux * R, py = cy + uy * R, mid = lum(px, py); if (mid < 180) continue; let low = mid, ring = 0, m = 0;
+      for (let j = 0; j < 12; j++) { const t = j * Math.PI / 6 + a, c = Math.cos(t), s = Math.sin(t); low = Math.min(low, lum(px + c * W * .0058, py + s * W * .0058)); if ([0, 1, 5, 6, 7, 11].includes(j)) { m++; ring += Math.min(mid, lum(px + c * W * .0138, py + s * W * .0138)); } }
+      top = Math.max(top, low - ring / m); // a bright spot with darker sides, across the line
+    } if (top > 45) hit.push([f, top]);
+  }
+  const groups = []; for (const h of hit) { const g = groups[groups.length - 1]; if (g && h[0] - g[g.length - 1][0] < .006) g.push(h); else groups.push([h]); } if (dbg) console.log(JSON.stringify(groups.map(g => [g[0][0].toFixed(3), g[g.length - 1][0].toFixed(3), Math.max(...g.map(h => h[1])).toFixed(0)])));
+  const l = groups.filter(g => g[g.length - 1][0] - g[0][0] < .03).map(g => { const m = Math.max(...g.map(h => h[1])), b = g.filter(h => h[1] > m - 12); return { f: (b[0][0] + b[b.length - 1][0]) / 2, m }; }).sort((a, b) => b.m - a.m); if (!l.length || (l[1] && l[1].m > l[0].m * .75)) return null; return Math.min(1, Math.max(0, l[0].f));
+}
 const cv = (w, h) => { const c = document.createElement('canvas'); c.width = Math.round(w); c.height = Math.round(h); return c; };
 function shrink(src, w0, h0, W) { const k = Math.min(1, W / w0), c = cv(w0 * k, h0 * k), x = c.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, c.width, c.height); return c; }
 const thumb = (c, q) => { const t = shrink(c, c.width, c.height, 160), u = t.toDataURL('image/jpeg', q); t.width = t.height = 0; return u; };
@@ -159,10 +193,12 @@ async function readStory(src, bars) {
   const E = await engine(), W = src.width, y = bars.y1 + W * .1, t = (await E.block(crop(src, W * .045, y, W * .91, Math.min(src.height - y, W * .24), dark, 300))).replace(/\s+/g, ' '), who = t.match(/This (.+?) was/i), d = t.match(/(\d{1,4})\/(\d{1,2})\/(\d{1,4})/); let cd = null; if (d) { if (d[1].length === 4) cd = iso(d[1], d[2], d[3]); else { const [m, dd] = md(d[1], d[2]); cd = iso(d[3], m, dd); } }
   return { who: who?.[1] || '', cd };
 }
-/* The pale mint strip holds where and when it was caught. Your Stardust total is just under it. */
+/* A tinted strip, usually pale mint, holds where and when it was caught. It's the only band that runs edge to edge on the white
+   card, whatever its colour. Your Stardust and Candy are just under it. */
 export function findStrip({ data, width: W, height: H }, from = 0) {
-  const mint = (x, y) => { const i = (y * W + x) * 4, r = data[i], g = data[i + 1], b = data[i + 2]; return r > 218 && r < 242 && g > 243 && b > 238 && g - r > 8 && g - r < 32 && Math.abs(g - b) < 9; };
-  let s = -1; for (let y = Math.floor(from); y < H; y++) { const on = mint(Math.round(W * .038), y) && mint(Math.round(W * .7), y); if (on && s < 0) s = y; if (!on && s >= 0) { const h = y - s; if (h > W * .1 && h < W * .19) return { y0: s, y1: y }; s = -1; } } return null;
+  const tint = (x, y) => { const i = (y * W + Math.round(W * x)) * 4, a = Math.min(data[i], data[i + 1], data[i + 2]); return a < 247 && a > 190; }, any = (x, y) => { const i = (y * W + Math.round(W * x)) * 4; return Math.min(data[i], data[i + 1], data[i + 2]) < 247; };
+  let s = -1, off = 0; for (let y = Math.floor(from); y < H; y++) { const on = tint(.0325, y) && tint(.045, y) && [.52, .62, .7, .75, .93].filter(x => any(x, y)).length > 3;
+    if (on) { if (s < 0) s = y; off = 0; } else if (s >= 0 && ++off > 1) { const h = y - off + 1 - s; if (h > W * .1 && h < W * .19) return { y0: s, y1: y - off + 1 }; s = -1; off = 0; } } return null;
 }
 const soft = (r, g, b) => { const l = .3 * r + .59 * g + .11 * b; return l < 190 ? 0 : l < 215 ? 128 : 255; };
 async function readStrip(src, st, k, wantDust) {
@@ -170,6 +206,49 @@ async function readStrip(src, st, k, wantDust) {
   if (d) { if (d[1].length === 4) cd = iso(d[1], d[2], d[3]); else { const [m, dd] = md(d[1], d[2]); cd = iso(d[3], m, dd); } }
   if (wantDust && b + W * .13 < src.height) { const bw = Math.round(W * .2), bh = Math.round(W * .06), d2 = src.getContext('2d', { willReadFrequently: true }).getImageData(Math.round(W * .05), Math.round(b + W * .05), bw, bh).data; let xr = 0; for (let i = 0; i < bw * bh; i++) if (Math.max(d2[i * 4], d2[i * 4 + 1], d2[i * 4 + 2]) - Math.min(d2[i * 4], d2[i * 4 + 1], d2[i * 4 + 2]) > 74) xr = Math.max(xr, i % bw); const ink = (r, g, bl) => { const l = .3 * r + .59 * g + .11 * bl; return Math.abs(g - bl) > 22 || r > g + 8 || g - r > 62 ? 255 : l < 140 ? 0 : l < 175 ? 128 : 255; }, n = !xr ? '' : (await E.commas(crop(src, W * .05 + xr + W * .005, b + W * .045, W * .345 - xr, W * .073, ink, 70))).trim(); if (/^\d{1,3}(,\d{3}){1,2}$/.test(n)) dust = +n.replace(/,/g, ''); } return { cd, dust };
 }
+/* ---------- candy: the numbers under the mint strip, told apart by the words beneath them ---------- */
+const inkText = (r, g, bl) => { const l = .3 * r + .59 * g + .11 * bl; return Math.abs(g - bl) > 24 || r > g + 8 || g - r > 64 ? 255 : l < 140 ? 0 : l < 178 ? 128 : 255; };
+export async function readCandy(src, st, k) {
+  const E = await engine(), W = src.width, b = Math.round(st.y1 * k + W * .02), H = Math.min(src.height - b, Math.round(W * .42)); if (H < W * .1) return null; const d = src.getContext('2d', { willReadFrequently: true }).getImageData(0, b, W, H).data, ink = (x, y) => { const i = (y * W + x) * 4; return inkText(d[i], d[i + 1], d[i + 2]) === 0; };
+  /* number rows are the dark text; the words under them are lighter */
+  const rows = []; let s = -1; for (let y = 0; y <= H; y++) { let n = 0; if (y < H) for (let x = Math.round(W * .05); x < W * .95; x += 2) if (ink(x, y)) n++; const on = n > W * .007; if (on && s < 0) s = y; if (!on && s >= 0) { if (y - s > W * .019 && y - s < W * .062) rows.push([s, y]); s = -1; } }
+  /* The candy icon sits right before the number and a grey one can pass for a digit. It's taller and wider than any digit, so find where it ends. */
+  const px = (x, y) => { const i = (y * W + x) * 4; return Math.min(d[i], d[i + 1], d[i + 2]) < 226; }, afterIcon = (x0, x1, ya, yb) => { const t = Math.max(0, Math.round(ya - W * .016)), u = Math.min(H, Math.round(yb + W * .016)); let a = -1, top = 1e9, low = -1; for (let x = Math.max(0, Math.round(x0 - W * .062)); x <= x1; x++) { let on = false; for (let y = t; y < u; y++) if (px(x, y)) { on = true; if (y < top) top = y; if (y > low) low = y; } if (on && a < 0) a = x; if (!on && a >= 0) { if (x - a > W * .034 && x - a < W * .068 && low - top > W * .039) return x + 1; a = -1; top = 1e9; low = -1; if (x > x0 + W * .07) break; } } return null; };
+  const out = {}; for (const [ya, yb] of rows.slice(0, 2)) {
+    const runs = []; let a = -1, last = -1; for (let x = Math.round(W * .05); x <= W * .97; x++) { let on = false; if (x < W * .97) for (let y = ya; y < yb && !on; y++) on = ink(x, y); if (on) { if (a < 0) a = x; last = x; } else if (a >= 0 && (x - last > W * .034 || x >= W * .97 - 1)) { if (last - a > W * .009) runs.push([a, last]); a = -1; } }
+    for (let q = 0; q < runs.length; q++) {
+      const [x0, x1] = runs[q]; if (x1 - x0 > W * .28) continue; const mid = (x0 + x1) / 2, L = q ? (runs[q - 1][1] + x0) / 2 : W * .035, R = q < runs.length - 1 ? (x1 + runs[q + 1][0]) / 2 : W * .965, half = Math.min(W * .21, Math.max(mid - L, R - mid)), lx = Math.max(L - W * .03, mid - half), lw = Math.min(R + W * .03, mid + half) - lx, ly = b + yb + W * .011; if (ly + W * .078 > src.height) continue;
+      const lab = (await E.block(crop(src, lx, ly, lw, W * .078, soft, 118))).toUpperCase().replace(/[^A-Z ]+/g, ' ').replace(/\s+/g, ' ').trim(), kind = /ENERG/.test(lab) ? (/MEGA|PRIMAL/.test(lab) ? 'm' : null) : /CAND/.test(lab) ? (/\bX ?[LI]?\b/.test(lab.replace(/.*CAND\w*/, '')) ? 'x' : 'c') : null; if (!kind) continue;
+      const from = afterIcon(x0, x1, ya, yb) ?? x0 - W * .006, num = ((await E.commas(crop(src, from, b + ya - W * .007, x1 - from + W * .006, yb - ya + W * .014, inkText, 76))).match(/\d{1,3}(,\d{3})+|\d{1,3}(?!\d)/g) || []).pop(); if (!num) continue; const v = +num.replace(/,/g, ''); if (kind === 'm') out.m = Math.max(out.m || 0, v); else out[kind] ??= v; out.lab ||= lab.replace(/ (MEGA|PRIMAL).*| CAND.*/, '');
+    }
+  }
+  return out.c !== undefined || out.x !== undefined ? out : null;
+}
+/* ---------- tags: coloured pills under the HP, matched against the tags the trainer has ---------- */
+const tagKey = t => t.toLowerCase().replace(/[^a-z0-9*&]/g, '');
+export function matchTag(text, known) {
+  const t = tagKey(text); if (!t) return null; let best = null; for (const n of known) { const k = tagKey(n); if (k.length < 4 || /^\d+$/.test(k)) { if (k === t || (k.endsWith('*') && t.replace(/[^0-9]/g, '') === k.slice(0, -1) && !known.some(o => tagKey(o) === k.slice(0, -1)))) return n; continue; } const s = like(t.replace(/0/g, 'o').replace(/1/g, 'l'), k.replace(/0/g, 'o').replace(/1/g, 'l')); if (s >= .6 && (!best || s > best.s)) best = { n, s }; } return best?.n || null;
+}
+export async function readTags(src, hpY, known) {
+  if (!known?.length) return []; const E = await engine(), W = src.width, g = src.getContext('2d', { willReadFrequently: true }), out = new Set();
+  for (const off of [.127, .2156]) {
+    const y = Math.round(hpY + W * off); if (y + W * .03 > src.height) break; const a = g.getImageData(0, y, W, 1).data, runs = [], at = f => { const i = Math.round(W * f) * 4; return [a[i], a[i + 1], a[i + 2]]; }, l = at(.05), r = at(.95); let s = -1, last = -1; // the page is one colour along a row, so anything else is a pill
+    for (let x = Math.round(W * .055); x <= W * .945; x++) { const i = x * 4, f = (x / W - .05) / .9, on = x < W * .945 && Math.abs(a[i] - l[0] - (r[0] - l[0]) * f) + Math.abs(a[i + 1] - l[1] - (r[1] - l[1]) * f) + Math.abs(a[i + 2] - l[2] - (r[2] - l[2]) * f) > 34; if (on) { if (s < 0) s = x; last = x; } else if (s >= 0 && x - last > W * .021) { if (last - s > W * .06) runs.push([s, last]); s = -1; } } if (s >= 0 && last - s > W * .06) runs.push([s, last]);
+    for (const [x0, x1] of runs.slice(0, 5)) {
+      const w = x1 - x0, h = Math.round(W * .05), d = g.getImageData(x0, Math.round(y - h / 2), w, h).data, v = []; for (let i = 0; i < d.length; i += 16) v.push(Math.min(d[i], d[i + 1], d[i + 2])); v.sort((p, q) => p - q); const base = v[v.length >> 1], hi = v[Math.floor(v.length * .985)]; if (hi - base < 14) continue; const th = (base + hi) / 2, t = matchTag(await E.word(crop(src, x0 + W * .012, y - h / 2, w - W * .024, h, (p, q, z) => { const m = Math.min(p, q, z); return m > th + 6 ? 0 : m > th - 8 ? 128 : 255; }, 66)), known); if (t) out.add(t);
+    }
+  }
+  return [...out];
+}
+/* The game's “Tag 1 Pokémon” screen: one coloured dot and a name per row. */
+export async function readTagList(file) {
+  const url = URL.createObjectURL(file); try {
+    const im = new Image(); im.src = url; await im.decode(); const c = shrink(im, im.naturalWidth, im.naturalHeight, 1080), W = c.width, H = c.height, g = c.getContext('2d', { willReadFrequently: true }), d = g.getImageData(Math.round(W * .096), 0, 1, H).data, E = await engine(), out = []; let s = -1;
+    for (let y = 0; y <= H; y++) { const i = y * 4, on = y < H && Math.min(d[i], d[i + 1], d[i + 2]) < 222; if (on && s < 0) s = y; if (!on && s >= 0) { const h = y - s, m = (s + y) / 2; if (h > W * .026 && h < W * .038) { const p = g.getImageData(Math.round(W * .084), Math.round(m), 1, 1).data, solid = Math.min(p[0], p[1], p[2]) < 222, i2 = Math.round(m) * 4, t = (await E.word(crop(c, W * .147, m - W * .036, W * .7, W * .072, dark, 80))).replace(/[|_~«»“”"<>]/g, '').replace(/\s+/g, ' ').trim(); if (solid && t && !/^add new/i.test(t)) out.push({ n: t, c: '#' + [d[i2], d[i2 + 1], d[i2 + 2]].map(v => v.toString(16).padStart(2, '0')).join('') }); } s = -1; } } return out;
+  } finally { URL.revokeObjectURL(url); }
+}
+/* What a tag says about the Pokémon wearing it. */
+const fromTags = o => { for (const t of o.tg || []) { const k = t.toLowerCase(); if (k === 'shiny') o.sy = 1; if (k === 'lucky') o.lk = 1; if (/^best ?budd(y|ies)$/.test(k)) o.bb = 1; if (k === 'shadow' && o.sh === undefined) o.sh = 1; if (k === 'purified' && o.sh === undefined) o.sh = 2; } return o; };
 /* ---------- moves ---------- */
 const TINT = { bug: [146, 188, 44], dark: [89, 87, 97], dragon: [12, 105, 200], electric: [242, 217, 78], fairy: [238, 144, 230], fighting: [211, 66, 95], fire: [251, 165, 76], flying: [161, 187, 236], ghost: [95, 109, 188], grass: [95, 189, 88], ground: [218, 124, 77], ice: [117, 208, 193], normal: [160, 162, 159], poison: [183, 99, 207], psychic: [250, 133, 129], rock: [201, 187, 138], steel: [86, 149, 163], water: [83, 157, 223] };
 const flat = t => t.toLowerCase().replace(/\(.*?\)/g, '').replace(/0/g, 'o').replace(/[^a-z]/g, '');
@@ -191,22 +270,31 @@ const pic = c => c.getContext('2d', { willReadFrequently: true }).getImageData(0
 /* Name, HP and CP from a page whose HP bar is at hpY. With the three bars it can be proved by the CP formula.
    reads keeps every CP attempt for this Pokémon, so a digit hidden in one frame can come from another. */
 const inside = (a, b) => { let i = 0; for (const c of b) if (c === a[i]) i++; return i === a.length; };
-async function identify(big, hpY, iv, lucky, reads = []) {
+/* How far a level sits along the gauge. It runs to level 50, or to a lower cap for a trainer below level 40, so it's only trusted while it agrees with CPs that were read in full. */
+const trust = { yes: 0, no: 0 }, along = lv => (cpmAt(lv) - cpmAt(1)) / (cpmAt(50) - cpmAt(1));
+const vouch = (g, lv) => { if (g != null && lv) Math.abs(along(lv) - g) < .008 ? trust.yes++ : trust.no++; };
+async function identify(big, hpY, iv, lucky, reads = [], g = null) {
   const t = await readText(big, hpY, lucky), done = (cand, cp, exact) => ({ hp: t.hp, text: t.text, cand, cp, exact, alts: null }), clean = r => r.length > 1 && r.length < 6 && r[0] !== '0'; let half = null;
   for (const th of [232, 246, 215, -14, 198]) {
     const r = await t.cpAt(th); if (r.length < 2) continue; reads.push(r); if (!iv) { if (clean(r) && reads.filter(x => x === r).length > 1) return done(solve({ cp: +r, hp: t.hp, iv, text: t.text }), +r, false); continue; }
-    for (const v of new Set([r, r.slice(1), r.slice(0, -1)])) { if (!clean(v)) continue; const cand = solve({ cp: +v, hp: t.hp, iv, text: t.text }); if (!cand[0]?.exact || !(cand[0].name > .5 || !t.text || cand.filter(c => c.exact).length === 1 && v === r)) continue; if (v === r) return done(cand, +v, sure(cand)); half ||= done(cand, +v, sure(cand)); }
+    for (const v of new Set([r, r.slice(1), r.slice(0, -1)])) { if (!clean(v)) continue; const cand = solve({ cp: +v, hp: t.hp, iv, text: t.text }); if (!cand[0]?.exact || !(cand[0].name > .5 || !t.text || cand.filter(c => c.exact).length === 1 && v === r)) continue; if (v === r) { vouch(g, cand[0].lv); return done(cand, +v, sure(cand)); } half ||= done(cand, +v, sure(cand)); }
   }
   if (half) return half;
   if (!iv) { const n = reads.filter(clean).sort((a, b) => reads.filter(x => x === b).length - reads.filter(x => x === a).length || b.length - a.length)[0]; return done(solve({ cp: null, hp: t.hp, iv, text: t.text }), n ? +n : null, false); }
   /* Some digits stayed hidden. Name, HP and IVs leave only a few possible CPs: keep the one the visible digits fit. */
-  const base = solve({ cp: null, hp: t.hp, iv, text: t.text }), fam = base.filter(c => c.alt?.length && c.name >= Math.max(.6, base[0].name - .05)).slice(0, 4), alts = [...new Set(fam.flatMap(c => c.alt.map(x => x[1])))].sort((a, b) => a - b);
+  const base = solve({ cp: null, hp: t.hp, iv, text: t.text }), fam = base.filter(c => c.alt?.length && c.name >= Math.max(.6, base[0].name - .05)).slice(0, 4), all = fam.flatMap(c => c.alt), near = g != null && trust.no <= trust.yes ? all.map(x => [x[1], Math.abs(along(x[0]) - g)]).filter(x => x[1] < .0085).sort((a, b) => a[1] - b[1]) : [], alts = [...new Set((near.length ? near : all.map(x => [x[1]])).map(x => x[0]))].sort((a, b) => a - b);
   const votes = alts.map(cp => [cp, Math.max(0, ...reads.map(r => { const c = String(cp); return r === c ? 9 : inside(r, c) ? r.length : r.length > 2 && inside(r.slice(1), c) ? r.length - 1 : 0; }))]).sort((a, b) => b[1] - a[1]), top = votes[0], win = top && top[1] > 1 && !(votes[1]?.[1] >= top[1]);
-  if (win || alts.length === 1) { const cp = win ? top[0] : alts[0], cand = solve({ cp, hp: t.hp, iv, text: t.text }); return { ...done(cand, cp, sure(cand) && (win ? top[1] > 2 : true)), alts }; }
-  return { ...done(base, null, false), alts };
+  /* The gauge gives one CP per form, and its attacks can say which form it is. */
+  const forms = near.length ? fam.map(c => { const l = c.alt.map(x => [Math.abs(along(x[0]) - g), x[1]]).sort((a, b) => a[0] - b[0]); return l[0]?.[0] < .0085 && !(l[1]?.[0] < l[0][0] + .0016) ? { id: c.id, cp: l[0][1] } : null; }).filter(Boolean) : [];
+  const extra = forms.length > 1 || (forms.length && !votes.some(v => v[1] > 1)) ? { forms, iv0: iv } : {};
+  /* It's close to exact, so the nearest level wins when the digits can't decide. */
+  const pick = win ? top[0] : near.length && (near.length === 1 || near.find(x => x[0] !== near[0][0])?.[1] > near[0][1] + .0016) ? near[0][0] : null;
+  if (pick || alts.length === 1) { const cp = pick || alts[0], cand = solve({ cp, hp: t.hp, iv, text: t.text }); return { ...done(cand, cp, sure(cand) && (win && !near.length ? top[1] > 2 : true)), alts, ...extra }; }
+  return { ...done(base, null, false), alts, ...extra };
 }
 /* Forms that share stats, such as Black and White Kyurem, are told apart by the moves they know. */
 export function settle(o) {
+  if (o.forms?.length && (o.mv || []).filter(Boolean).length > 1) { const can = o.forms.filter(f => { const p = sp(f.id), all = [...p.fastMoves, ...p.chargedMoves, ...(p.extraChargedMoves || []), 'FRUSTRATION', 'RETURN']; return o.mv.filter(Boolean).every(m => all.includes(m)); }), cps = new Set(can.map(f => f.cp)); if (cps.size === 1 && (!o.cp || !can.some(f => f.id === o.cand[0]?.id))) { o.cp = can[0].cp; o.cand = solve({ cp: o.cp, hp: o.hp, iv: o.iv0, text: o.text }); o.exact = sure(o.cand); delete o.forms; } }
   const mv = (o.mv || []).filter(Boolean); if (o.exact || mv.length < 2 || !o.cand?.length) return o; const ex = o.cand.filter(c => c.exact), pool = ex.length ? ex : o.cand.filter(c => c.name > .9), knows = c => { const p = sp(c.id), all = [...p.fastMoves, ...p.chargedMoves, ...(p.extraChargedMoves || []), 'FRUSTRATION', 'RETURN']; return mv.every(m => all.includes(m)); }, fit = pool.filter(knows);
   if (fit.length && fit.length < pool.length) { o.cand = [...fit, ...o.cand.filter(c => !fit.includes(c))]; } if (fit.length === 1 && fit[0].exact && fit[0].name > .5) o.exact = true; return o;
 }
@@ -217,22 +305,23 @@ async function named(big, bars, r) {
 }
 const idsOf = r => { const c = (r?.cand || []).filter(x => x.exact || x.name > .6).slice(0, 3); return [...new Set(c.flatMap(x => [x.id]))]; };
 /* Everything one still image shows. Missing parts stay undefined so several images of one Pokémon can be joined. */
-export async function readStill(src, w0, h0) {
-  const big = shrink(src, w0, h0, 1080), bars = readBars(pic(big)), small = shrink(big, big.width, big.height, 540), im = pic(small), k = big.width / small.width, hb = findHp(im), out = { iv: bars?.iv || null, hp: null, cp: null, text: '', cand: [], exact: false, alts: null };
+export async function readStill(src, w0, h0, { tags = [] } = {}) {
+  const big = shrink(src, w0, h0, 1080); undotCanvas(big); const bars = readBars(pic(big)), small = shrink(big, big.width, big.height, 540), im = pic(small), k = big.width / small.width, hb = findHp(im), out = { iv: bars?.iv || null, hp: null, cp: null, text: '', cand: [], exact: false, alts: null };
   const tab = !bars && findTabs(im, hb ? hb.y + small.width * .3 : 0); if (!hb && !bars && !tab) return { ...out, thumb: null };
-  if (hb) { const hy = hb.y * k, lucky = isLucky(im, hb.y); Object.assign(out, await identify(big, hy, bars?.iv, lucky)); if (lucky) out.lk = 1; if (shadowPage(im, hb.y)) out.sh = 1; const cd = await readBadge(big, hy); if (cd) out.cd = cd; if (bars) { const n = await named(big, bars, out); if (n.cd) out.cd = n.cd; if (n.cand && !out.exact) Object.assign(out, { cand: n.cand, exact: n.exact }); } }
-  if (!bars) { const st = findStrip(im, hb ? hb.y : 0); if (st) { const r = await readStrip(big, st, k, true); if (r.cd && !out.cd) out.cd = r.cd; if (r.dust) out.dust = r.dust; } }
+  if (hb) { const hy = hb.y * k, lucky = isLucky(im, hb.y); Object.assign(out, await identify(big, hy, bars?.iv, lucky, [], gauge(im, hb.y, lucky))); if (lucky) out.lk = 1; if (isBuddy(im, hb.y, lucky)) out.bb = 1; if (shadowPage(im, hb.y)) out.sh = 1; const cd = await readBadge(big, hy); if (cd) out.cd = cd; if (bars) { const n = await named(big, bars, out); if (n.cd) out.cd = n.cd; if (n.cand && !out.exact) Object.assign(out, { cand: n.cand, exact: n.exact }); } }
+  if (!bars) { const st = findStrip(im, hb ? hb.y : 0); if (st) { const r = await readStrip(big, st, k, true); if (r.cd && !out.cd) out.cd = r.cd; if (r.dust) out.dust = r.dust; const cy = await readCandy(big, st, k); if (cy) out.candy = cy; } }
   if (tab) { const m = await readMoves(big, im, tab, idsOf(out)); if (m.mv?.some(Boolean)) out.mv = m.mv; if (m.shadow) out.sh = 1; else if (m.purified) out.sh = 2; else if (m.end && !tab.pvp && out.mv) out.sh = 0; }
-  if (!bars && purifyButton(im, hb ? hb.y : 0)) out.sh = 1;
+  if (hb) { const t = await readTags(big, hb.y * k, tags); if (t.length) { out.tg = t; fromTags(out); } } if (!bars && purifyButton(im, hb ? hb.y : 0)) out.sh = 1;
   out.thumb = thumb(big, .7); big.width = big.height = small.width = small.height = 0; return settle(out);
 }
-export async function readFile(file) {
+export async function readFile(file, opt) {
   const url = URL.createObjectURL(file);
-  try { const im = new Image(); im.src = url; await im.decode(); return await readStill(im, im.naturalWidth, im.naturalHeight); } finally { URL.revokeObjectURL(url); }
+  try { const im = new Image(); im.src = url; await im.decode(); return await readStill(im, im.naturalWidth, im.naturalHeight, opt); } finally { URL.revokeObjectURL(url); }
 }
 /* Screen recording. Steps through, waits for each view to settle and joins all views of one Pokémon.
    Scrolling keeps the card centred; a swipe moves it sideways, and that is what starts the next one. */
-export async function readVideo(file, { onfound, ondrop, onprogress, ondust, stopped, from = 0, step = .2 }) {
+const GLIDE = 40;
+export async function readVideo(file, { onfound, ondrop, onprogress, ondust, oncandy, stopped, tags = [], from = 0, step = .2 }) {
   const v = document.createElement('video'), url = URL.createObjectURL(file); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = url;
   await new Promise((ok, no) => { v.onloadeddata = ok; v.onerror = () => no(new Error('This recording could not be opened in the browser.')); v.load(); });
   const seek = t => new Promise(ok => { const d = setTimeout(ok, 3000); v.onseeked = () => { clearTimeout(d); ok(); }; v.currentTime = t; });
@@ -240,48 +329,61 @@ export async function readVideo(file, { onfound, ondrop, onprogress, ondust, sto
   /* A small brightness map of the name and HP, to tell whether two frames show the same Pokémon. */
   const sigOf = (d, hy) => { const o = [], y0 = Math.floor(hy - W * .11), y1 = Math.floor(hy + W * .06); for (let gy = 0; gy < 8; gy++) for (let gx = 0; gx < 30; gx++) { let s = 0, n = 0; for (let y = y0 + (y1 - y0) * gy / 8 | 0; y < y0 + (y1 - y0) * (gy + 1) / 8; y++) for (let k = W * (.16 + .66 * gx / 30) | 0; k < W * (.16 + .66 * (gx + 1) / 30); k++) { const i = (y * W + k) * 4; if (d[i] !== undefined) { s += Math.min(170, .3 * d[i] + .59 * d[i + 1] + .11 * d[i + 2]); n++; } } o.push(n ? s / n : 0); } return o; };
   const far = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]) > 20 ? 1 : 0; return s / a.length; };
-  let prev = null, cur = null, moved = false, past = [], dust = null, dustTry = 0;
-  const count = () => past.filter(p => !p.gone).length, one = cv(W * kB, W * kB * v.videoHeight / v.videoWidth), ox = one.getContext('2d', { willReadFrequently: true }), still = () => { ox.imageSmoothingQuality = 'high'; ox.drawImage(v, 0, 0, one.width, one.height); return one; };
+  let prev = null, cur = null, moved = false, swiped = false, past = [], dust = null, dustTry = 0; const jars = new Map();
+  const count = () => past.filter(p => !p.gone).length, one = cv(W * kB, W * kB * v.videoHeight / v.videoWidth), ox = one.getContext('2d', { willReadFrequently: true }), still = () => { ox.imageSmoothingQuality = 'high'; ox.drawImage(v, 0, 0, one.width, one.height); undotCanvas(one); return one; };
   const fresh = sg => ({ sg, key: '', id: Symbol(), tries: 0, mvT: 0, seen: 0, reads: [], strips: 0, out: { iv: null, hp: null, cp: null, text: '', cand: [], exact: false, alts: null } });
   const useful = o => o.iv || o.mv || o.sh !== undefined && o.text;
   const emit = () => { if (!useful(cur.out)) return; settle(cur.out); if (!past.includes(cur)) past.push(cur); twin(); onfound({ ...cur.out, at: cur.t, story: cur.story }, cur.id); };
   /* Swiping back shows a Pokémon again. Same species, HP, IVs and catch date nearby means it is the same one. */
   function twin() {
     const o = cur.out; for (const p of past.slice(-9)) {
-      if (p === cur || p.gone) continue; const q = p.out; if (o.hp !== q.hp || !o.hp || (o.iv && q.iv && o.iv.join() !== q.iv.join()) || (o.cp && q.cp && o.cp !== q.cp) || (o.cand[0]?.id !== q.cand[0]?.id && far(p.sg, cur.sg) > .06)) continue;
-      const both = o.iv && q.iv; if (!both && !(cur.back && p === past.filter(z => !z.gone && z !== cur).pop())) continue;
+      if (p === cur || p.gone) continue; const q = p.out; if (o.hp !== q.hp || !o.hp || (o.iv && q.iv && o.iv.join() !== q.iv.join()) || (o.cp && q.cp && o.cp !== q.cp && !(!(o.iv && q.iv) && (cpFits(o.cp, q.cp) || cpFits(q.cp, o.cp)))) || (sp(o.cand[0]?.id)?.dex !== sp(q.cand[0]?.id)?.dex && far(p.sg, cur.sg) > .06)) continue;
+      const both = o.iv && q.iv; if (!both && !((cur.back || cur.near) && p === past.filter(z => !z.gone && z !== cur).pop())) continue;
       if (o.cd && q.cd && cur.story === p.story ? o.cd !== q.cd : both && p.seen > 3 && cur.seen > 3 && !cur.back) continue; // two real twins: different dates, or both on screen a good while
       if (!both && o.mv?.some(Boolean) && q.mv?.some(Boolean) && o.mv.join() !== q.mv.join()) continue;
-      const best = o.exact || !q.exact ? { ...q, ...o } : { ...o, ...q }; for (const k of ['mv', 'sh', 'lk', 'cp', 'iv']) best[k] = o[k] ?? q[k]; best.cd = cur.story ? o.cd : p.story ? q.cd : o.cd || q.cd; p.gone = true; ondrop?.(p.id); cur.out = best; cur.seen += p.seen; cur.done ||= p.done; cur.story ||= p.story; return;
+      const best = o.exact || !q.exact ? { ...q, ...o } : { ...o, ...q }; for (const k of ['mv', 'sh', 'lk', 'bb', 'sy', 'cp', 'iv']) best[k] = o[k] ?? q[k]; best.cp = o.exact || !q.exact ? o.cp ?? q.cp : q.cp; best.cd = cur.story ? o.cd : p.story ? q.cd : o.cd || q.cd; p.gone = true; ondrop?.(p.id); if (o.tg || q.tg) best.tg = [...new Set([...(o.tg || []), ...(q.tg || [])])]; cur.g ??= p.g; cur.out = best; cur.seen += p.seen; cur.done ||= p.done; cur.story ||= p.story; return;
     }
   }
   try {
     for (let t = Math.max(.05, from); t < end && !stopped(); t += step) {
-      await seek(t); x.drawImage(v, 0, 0, c.width, c.height); const im = x.getImageData(0, 0, c.width, c.height); onprogress(t / end, count(), t);
+      await seek(t); x.drawImage(v, 0, 0, c.width, c.height); const im = x.getImageData(0, 0, c.width, c.height); undot(im, c.width, c.height); onprogress(t / end, count(), t);
       const hb = findHp(im);
       if (!hb) {
-        if (sliding(im)) { moved = true; prev = null; continue; }
-        if (gapShown(im)) { moved = true; prev = null; continue; } if (cur) cur.deep = true; const tab = cur && !moved && findTabs(im); if (tab && prev?.tab && Math.abs(prev.tab - tab.y) < 2) { if (!cur.done) await moves(im, tab); await strip(im, 0); if (cur.out.sh === undefined && purifyButton(im, 0)) { cur.out.sh = 1; emit(); } } prev = tab ? { tab: tab.y } : null; if (!tab && !findStrip(im)) moved ||= !cardLike(im); continue;
+        if (sliding(im)) { moved = swiped = true; prev = null; continue; }
+        if (gapShown(im)) { moved = swiped = true; prev = null; continue; } if (cur) cur.deep = true; const tab = cur && !moved && findTabs(im); if (tab && prev?.tab && Math.abs(prev.tab - tab.y) < GLIDE) { // a page keeps gliding after a flick; each frame is still sharp
+          if (!cur.done) await moves(im, tab); await strip(im, 0); if (cur.out.sh === undefined && purifyButton(im, 0)) { cur.out.sh = 1; emit(); } } prev = tab ? { tab: tab.y } : null; if (!tab && !findStrip(im)) moved ||= !cardLike(im); continue;
       }
-      const bars = readBars(im), key = bars?.iv.join() || '', sg = sigOf(im.data, hb.y), calm = prev?.sg && prev.key === key && Math.abs(prev.y - hb.y) < 2 && far(prev.sg, sg) < .04; prev = { key, sg, y: hb.y }; if (!calm) continue;
+      const bars = readBars(im), key = bars?.iv.join() || '', sg = sigOf(im.data, hb.y), calm = prev?.sg && prev.key === key && Math.abs(prev.y - hb.y) < 2 && far(prev.sg, sg) < .04; const glide = !calm && !bars && prev?.sg && !prev.key && Math.abs(prev.y - hb.y) < GLIDE && far(prev.sg, sg) < .08; prev = { key, sg, y: hb.y };
+      if (glide && cur && !moved && hb.y < W * .8 && far(cur.sg, sg) < .16) { cur.deep = true; await page(im, hb.y); continue; } if (!calm) continue;
       const back = cur?.deep && hb.y > W * .9; // at the top again without a swipe being seen: scrolled up, or the next one
-      if (!cur || moved || back || far(cur.sg, sg) >= .12) { const b = back && !moved; cur = fresh(sg); cur.t = t; cur.back = b; } moved = false; cur.seen++; if (hb.y < W * .8) cur.deep = true;
+      if (!cur || moved || back || far(cur.sg, sg) >= .12) { const b = back && !moved; const n = !!cur && !swiped; cur = fresh(sg); cur.t = t; cur.back = b; cur.near = n; } moved = swiped = false; cur.seen++; if (hb.y < W * .8) cur.deep = true; else { const lucky = isLucky(im, hb.y); cur.g = gauge(im, hb.y, lucky) ?? cur.g; if (isBuddy(im, hb.y, lucky)) cur.out.bb = 1; }
       if (bars && (cur.seenKey !== key || ((!cur.out.exact || !cur.story) && cur.tries < 6))) {
         const big = still(), bb = readBars(pic(big)); if (!bb) continue; const k = bb.iv.join(); if (cur.seenKey !== key) cur.tries = Math.min(cur.tries, 3); cur.seenKey = key;
         if (cur.key && cur.key !== k) { if (cur.out.exact) { cur = fresh(sg); cur.t = t; cur.seen = 1; cur.seenKey = key; } else cur.reads = []; } else if (cur.key === k && cur.out.exact && cur.story) continue; cur.tries++; cur.key = k; const lucky = isLucky(im, hb.y);
-        if (!cur.out.exact) { const r = await identify(big, hb.y * kB, bb.iv, lucky, cur.reads), was = cur.out; cur.out = { ...was, ...r, iv: bb.iv }; } if (lucky) cur.out.lk = 1;
+        if (!cur.out.exact) { const r = await identify(big, hb.y * kB, bb.iv, lucky, cur.reads, cur.g), was = cur.out; cur.out = { ...was, ...r, iv: bb.iv }; } if (lucky) cur.out.lk = 1;
         if (!cur.story || !cur.out.exact) { const n = await named(big, bb, cur.out); if (n.cd) { cur.out.cd = n.cd; cur.story = true; } if (n.cand && !cur.out.exact) Object.assign(cur.out, { cand: n.cand, exact: n.exact }); if (!cur.out.cd) cur.out.cd = await readBadge(big, hb.y * kB) || undefined; }
-        if (cur.out.sh === undefined && shadowPage(im, hb.y)) cur.out.sh = 1; cur.out.thumb ||= thumb(big, .6); emit();
+        if (cur.out.sh === undefined && shadowPage(im, hb.y)) cur.out.sh = 1; cur.out.thumb ||= thumb(big, .6); await pills(big, hb.y * kB); emit();
       } else if (!bars) {
-        if (!cur.out.text && cur.tries < 3) { const big = still(), lucky = isLucky(im, hb.y), r = await identify(big, hb.y * kB, null, lucky, cur.reads); Object.assign(cur.out, r, { exact: false }); if (lucky) cur.out.lk = 1; cur.out.thumb = thumb(big, .6); if (cur.out.sh === undefined && shadowPage(im, hb.y)) cur.out.sh = 1; }
-        await strip(im, hb.y); if (cur.out.sh === undefined && purifyButton(im, hb.y)) { cur.out.sh = 1; emit(); }
-        const tab = !cur.done && findTabs(im, hb.y + W * .3); if (tab) await moves(im, tab);
+        if (cur.tries < 3 ? !cur.out.text : !cur.out.cp && !cur.out.iv && cur.tries < 7 && cur.seen % 5 === 0) { cur.tries++; const big = still(), lucky = isLucky(im, hb.y), r = await identify(big, hb.y * kB, null, lucky, cur.reads); Object.assign(cur.out, r, { exact: false }); if (lucky) cur.out.lk = 1; cur.out.thumb = thumb(big, .6); if (cur.out.sh === undefined && shadowPage(im, hb.y)) cur.out.sh = 1; if (past.includes(cur)) emit(); }
+        if (!cur.clear && hb.y > W * .8) { cur.clear = true; cur.pillT = 0; const n = cur.out.tg?.length; await pills(still(), hb.y * kB); if (past.includes(cur) && cur.out.tg?.length !== n) emit(); } // no tinted appraisal over the tags here
+        await page(im, hb.y);
       }
     }
   } finally { v.removeAttribute('src'); v.load(); URL.revokeObjectURL(url); one.width = one.height = c.width = c.height = 0; }
   return count();
+  /* Candy, date and attacks on a page without the appraisal, still or gliding. */
+  async function page(im, y) { await strip(im, y); if (cur.out.sh === undefined && purifyButton(im, y)) { cur.out.sh = 1; emit(); } const tab = !cur.done && findTabs(im, y + W * .3); if (tab) await moves(im, tab); }
+  async function pills(big, y) { if (!tags.length || (cur.pillT = (cur.pillT || 0) + 1) > (cur.out.tg?.length ? 1 : 2)) return; const t = await readTags(big, y, tags); if (t.length) { cur.out.tg = [...new Set([...(cur.out.tg || []), ...t])]; fromTags(cur.out); } }
+  /* Candy belongs to the whole family. The value read most often wins, so one bad read can't stick. Low on the screen the
+     round buttons cover the numbers, so that spot is tried once, late, in case the page never scrolls. */
+  async function jar(im, st) {
+    if (!oncandy || (cur.jarT = cur.jarT || 0) > 3 || cur.jarred) return; const low = st.y1 + W * .27 > im.height * .79; if (low && (cur.lowT = (cur.lowT || 0) + 1) !== 4) return; const id = (cur.out.cand || [])[0]?.id; if (!id) return; const f = candyKey(id), J = jars.get(f) || jars.set(f, { n: 0, c: new Map(), x: new Map(), m: new Map() }).get(f), sure = q => Math.max(0, ...J[q].values()) > 1; if (sure('c') && (sure('x') || (J.n > 2 && !J.x.size))) return;
+    cur.jarT++; const r = await readCandy(still(), st, kB); if (!r) return; const base = bare(family(id)).toLowerCase().replace(/[^a-z]/g, ''); if (r.lab && like(r.lab.toLowerCase().replace(/[^a-z]/g, ''), base) < .5) return; J.n++;
+    const o = {}; for (const q of ['c', 'x', 'm']) { if (r[q] !== undefined) J[q].set(r[q], (J[q].get(r[q]) || 0) + 1); const b = [...J[q]].sort((a, z) => z[1] - a[1])[0]; if (b) o[q] = b[0]; } if (r.c !== undefined && r.x !== undefined && !low) cur.jarred = true; if (o.c !== undefined) oncandy(f, o);
+  }
   async function strip(im, y) {
-    const need = !cur.out.cd && !cur.out.iv, wd = dust === null && dustTry < 8; if ((!need && !wd) || cur.strips > 4) return; const st = findStrip(im, y); if (!st) return; cur.strips++; const r = await readStrip(still(), st, kB, wd);
+    const s0 = findStrip(im, y); if (s0) await jar(im, s0);
+    const need = !cur.out.cd && !cur.out.iv, wd = dust === null && dustTry < 8; if ((!need && !wd) || cur.strips > 4) return; const st = s0; if (!st) return; cur.strips++; const r = await readStrip(still(), st, kB, wd);
     if (r.cd && !cur.out.cd) { cur.out.cd = r.cd; if (past.includes(cur)) emit(); } if (wd) { dustTry++; if (r.dust && r.dust === cur.dust) { dust = r.dust; ondust?.(dust); } cur.dust = r.dust; }
   }
   async function moves(im, tab) {

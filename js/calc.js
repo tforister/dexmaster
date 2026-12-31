@@ -62,23 +62,22 @@ function table(b, cap, max) {
     const m = CPM[i];
     prod[a * 256 + d * 16 + s] = (b.atk + a) * m * (b.def + d) * m * Math.max(10, Math.floor((b.hp + s) * m));
   }
-  t = { prod, sorted: Float64Array.from(prod).sort() };
-  if (tables.size > 4000) tables.clear();
+  t = { sorted: prod.sort() };
+  if (tables.size > 900) tables.clear(); // about 30 MB
   tables.set(k, t);
   return t;
 }
+const product = (b, iv, lvl) => { const m = cpmAt(lvl); return (b.atk + iv[0]) * m * (b.def + iv[1]) * m * Math.max(10, Math.floor((b.hp + iv[2]) * m)); };
 /* PvP IV rank: 1 is best of 4,096. pct is stat product compared with rank 1. */
 export function ivRank(b, iv, cap, max = 50) {
-  const t = table(b, cap, max), v = t.prod[iv[0] * 256 + iv[1] * 16 + iv[2]], a = t.sorted;
+  const level = bestLevel(b, iv, cap, max), a = table(b, cap, max).sorted, v = product(b, iv, level);
   let lo = 0, hi = 4096;
   while (lo < hi) { const m = (lo + hi) >> 1; if (a[m] <= v) lo = m + 1; else hi = m; }
-  const level = bestLevel(b, iv, cap, max);
   return { rank: 4096 - lo + 1, pct: v / a[4095] * 100, level, cp: cpAt(b, iv, level) };
 }
 export function topIvs(b, cap, n = 10, max = 50) {
-  const t = table(b, cap, max);
-  return Array.from({ length: 4096 }, (_, i) => i).sort((x, y) => t.prod[y] - t.prod[x]).slice(0, n)
-    .map(i => { const iv = [i >> 8, (i >> 4) & 15, i & 15]; return { iv, ...ivRank(b, iv, cap, max) }; });
+  const all = Array.from({ length: 4096 }, (_, i) => { const iv = [i >> 8, (i >> 4) & 15, i & 15]; return [product(b, iv, bestLevel(b, iv, cap, max)), iv]; });
+  return all.sort((x, y) => y[0] - x[0]).slice(0, n).map(([, iv]) => ({ iv, ...ivRank(b, iv, cap, max) }));
 }
 /* Power-up costs from the game's own upgrade table (levels 1–50). */
 const DUST = [200,200,400,400,600,600,800,800,1000,1000,1300,1300,1600,1600,1900,1900,2200,2200,2500,2500,3000,3000,3500,3500,4000,4000,4500,4500,5000,5000,6000,6000,7000,7000,8000,8000,9000,9000,10000,10000,11000,11000,12000,12000,13000,13000,14000,14000,15000];

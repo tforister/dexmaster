@@ -3,11 +3,11 @@
 A phone-first PvP team lab and collection manager for Pokémon GO. No account, no server: your box stays in your browser. If you turn on AI answers, your questions, the coach's notes and the Pokémon they look up go to Anthropic or Google, whichever you pick. If you use the microphone, your browser's speech service or Google writes your question down.
 
 - **Home**: your own trainer screenshot as the start screen, with this week's leagues, a team, raids and events
-- **Battle**: what's live this week, meta teams to try, teams from your own box, starred teams with win/loss records
+- **Battle**: what's live this week, meta teams to try, teams from your own box, starred teams with win/loss records. Raid teams from your own Pokémon
 - **Meta**: rankings for every live and upcoming format
-- **Add**: scan a screen recording or screenshots (species, CP, HP, IVs, catch date, Lucky, Shadow and attacks), check IVs, import Poké Genie once. Makes an iPhone Voice Control file that does the swiping
+- **Add**: scan a screen recording or screenshots (species, CP, HP, IVs, level, attacks, candy, tags, catch date, Lucky, Best Buddy and Shadow), check IVs, import Poké Genie once. Makes an iPhone Voice Control file that does the swiping
 - **Ask**: Dex, a coach that knows the game, your box and what you've told it. Type or talk. Runs on your own Claude API key (cheapest model by default) or Google's free tier. Without a key it answers from the app's own data
-- **Box**: every Pokémon valued for every league, safe transfer searches, what to build next
+- **Box**: every Pokémon and everything it evolves into, checked against every league, cup and raid type. Safe transfer searches, what to build next with your Stardust, Candy and Rare Candy, a power-up tester, and updates from new screenshots
 - **Tools**: battle simulator, raids and counters, events, Rocket lineups, search strings, battle log, backup
 
 Rankings, moves, schedule, events and raids refresh every night through GitHub Actions.

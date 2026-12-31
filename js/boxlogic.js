@@ -1,7 +1,6 @@
 // Collection logic: identify species, value every Pokémon, match teams to what you own, build safe search strings.
 import { DB, sp, plain, megaBase, name, bare } from './db.js';
 import { cpAt, hpAt, levelsFor, ivRank, powerCost, LEAGUES } from './calc.js';
-import { raidSquad } from './raid.js';
 
 export const specId = e => e.sh === 1 && DB.sp.has(e.id + '_shadow') ? e.id + '_shadow' : e.id;
 const kind = e => ['normal', 'shadow', 'purified'][e.sh || 0];
@@ -69,8 +68,6 @@ export function guessLevel(id, iv, cp) { let b = 1, d = 1e9; for (let l = 1; l <
 export const sameMon = (a, b) => a.id === b.id && (a.sh || 0) === (b.sh || 0) && a.iv.join() === b.iv.join();
 
 /* ---------- valuing the box ---------- */
-export const THRESH = { meta: 86, ok: 70, master: 80, pct: 95 };
-const isTop = u => u.meta >= (u.cp === 10000 ? THRESH.master : THRESH.meta);
 /* Every league use for one Pokémon, across its evolutions. */
 export function uses(e, maxLv = 50) {
   const out = [];
@@ -89,44 +86,7 @@ export function costTo(e, u) {
   const c = powerCost(e.lv, Math.min(50, Math.max(e.lv, u.level)), kind(e), !!e.lk), ev = evoCost(e.id, u.path);
   return { ...c, candy: c.candy + ev.candy, evo: ev, steps: u.path.length };
 }
-export function evaluate(box, { maxLv = 50, protect = true } = {}) {
-  const slots = new Map(), U = new Map();
-  for (const e of box) {
-    const us = uses(e, maxLv); U.set(e.u, us);
-    for (const u of us) {
-      if (u.over) continue;
-      const k = u.sid + '|' + u.cp, s = slots.get(k) || slots.set(k, []).get(k);
-      s.push({ e, u, q: u.pct + (e.id === u.id ? .15 : 0) + (e.lv >= u.level - 1 ? .35 : 0) });
-    }
-  }
-  for (const s of slots.values()) s.sort((a, b) => b.q - a.q);
-  const squad = protect ? raidSquad(box, line) : new Map(), res = new Map(), copies = {}; for (const e of box) copies[specId(e)] = (copies[specId(e)] || 0) + 1;
-  for (const e of box) {
-    const us = U.get(e.u), best = us.filter(u => !u.over && slots.get(u.sid + '|' + u.cp)[0].e === e && (u.cp === 10000 ? u.pct >= 96 : true)).sort((a, b) => b.meta - a.meta);
-    const isReady = u => u.id === e.id && e.lv >= u.level - 1, top = best.filter(u => isTop(u) && (u.pct >= THRESH.pct || isReady(u))), mid = best.filter(u => u.meta >= THRESH.ok && !top.includes(u));
-    const p = sp(e.id), special = p.tags?.some(t => ['legendary', 'mythical', 'ultrabeast'].includes(t)), sum = e.iv[0] + e.iv[1] + e.iv[2];
-    let v, why = [];
-    const lead = top[0] || mid[0];
-    if (top.length) {
-      const rd = top.find(isReady);
-      v = rd ? 'ready' : 'build'; const u = rd || top[0];
-      why.push(`Best ${name(u.id)} you own for ${u.L.name} League: IV rank ${u.rank}, #${u.metaRank} in the meta.`);
-    } else if (sum === 45) { v = 'keep'; why.push('Perfect 15/15/15.'); }
-    else if (mid.length) { v = 'keep'; const u = mid[0]; why.push(`Your best ${name(u.id)} for ${u.L.name} League, #${u.metaRank} in the meta, IV rank ${u.rank}.`); }
-    else if (e.keep) { v = 'keep'; why.push('You marked this as a keeper.'); }
-    else if (squad.has(e.u)) { v = 'keep'; why.push(`One of your six best ${squad.get(e.u)[0].toUpperCase() + squad.get(e.u).slice(1)} attackers for raids.`); }
-    else if (e.sy) { v = 'keep'; why.push('Shiny.'); }
-    else if (protect && (e.lk || special || copies[specId(e)] === 1)) { v = 'keep'; why.push(e.lk ? 'Lucky.' : special ? 'Legendary, Mythical or Ultra Beast.' : `The only ${name(e.id)}${e.sh === 1 ? ' (Shadow)' : ''} in your box. No strong league use.`); }
-    else {
-      v = 'move';
-      const b = us.filter(u => u.meta >= THRESH.ok).sort((a, b) => b.meta - a.meta)[0];
-      if (b) { const h = slots.get(b.sid + '|' + b.cp)?.[0]; why.push(b.over ? `Already over the CP cap as ${name(b.id)} for ${b.L.name} League.` : h && h.e !== e ? `Your CP ${h.e.cp} ${name(h.e.id)} is better for ${b.L.name} League (IV rank ${h.u.rank} against ${b.rank}).` : 'Its IVs are too low for Master League.'); }
-      else why.push('No league use that ranks well.');
-    }
-    res.set(e.u, { v, why: why[0], lead, best: [...top, ...mid], us });
-  }
-  return { res, slots };
-}
+export { evaluate } from './keep.js';
 
 /* ---------- do I own this team member? ---------- */
 export function own(box, sid, fmt, maxLv = 50) {
