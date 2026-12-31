@@ -84,6 +84,10 @@ test('Ask: notes can’t carry markup or links, and half-written tags stay hidde
   for (const t of ['Hi [', 'Hi [[', 'Hi [[reme', 'Hi [[remember: a b', 'Hi [[remember: a]']) assert.equal(A.hideNotes(t), 'Hi', t); assert.equal(A.hideNotes('see [this](https://a.test)'), 'see [this](https://a.test)');
   const many = Array.from({ length: 40 }, (_, i) => ({ id: 'm' + i, t: 'n' + i, ...(i ? {} : { me: 1 }) })), l = A.applyNotes(many, { add: [{ id: 'z', t: 'new' }], drop: [] }); assert.equal(l.length, 40); assert.equal(l[0].id, 'm0'); assert.equal(l[1].id, 'm2');
 });
+test('Ask: a pasted list becomes one note per line', () => {
+  const r = A.noteList('- Name: Sam\n\n2) Mostly plays Great League\n• name: sam\n100 rare candies saved\n' + 'x'.repeat(200), [{ id: 'a', t: 'Old' }]); assert.deepEqual(r.add.slice(0, 3), ['Name: Sam', 'Mostly plays Great League', '100 rare candies saved']); assert.equal(r.add[3].length, 160); assert.equal(r.cut, 1);
+  const f = A.noteList('one\ntwo\nsix', Array.from({ length: 38 }, (_, i) => ({ id: i + '', t: 'n' + i }))); assert.deepEqual([f.add, f.left], [['one', 'two'], ['six']]);
+});
 test('Ask: Google’s free tier uses the same coach, and its signatures go back untouched', async () => {
   const f = globalThis.fetch, sent = [], turn = { role: 'model', parts: [{ functionCall: { id: 'c1', name: 'pokemon', args: { name: 'Kyurem' } }, thoughtSignature: 'SIG' }] }, replies = [{ candidates: [{ content: turn, finishReason: 'STOP' }] }, { candidates: [{ content: { role: 'model', parts: [{ text: 'hidden', thought: true }, { text: 'Teach it Glaciate first. [[remember: Working on Kyurem]]', thoughtSignature: 'S2' }] }, finishReason: 'STOP' }] }];
   globalThis.fetch = async (u, o) => { if (!String(u).startsWith('https://generativelanguage')) return local(u); sent.push({ u, h: o.headers, b: JSON.parse(o.body) }); return new Response(JSON.stringify(replies.shift())); };

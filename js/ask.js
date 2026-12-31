@@ -105,6 +105,12 @@ export function takeNotes(text, mem) {
   }
   return { text: hideNotes(text), add, drop };
 }
+/* A pasted list: one note per line, bullets and numbers dropped, repeats skipped. */
+export function noteList(text, mem) {
+  const add = [], left = []; let cut = 0; const known = new Set(mem.map(m => m.t.toLowerCase()));
+  for (const l of String(text).split(/\r?\n/)) { const raw = l.replace(/^\s*(?:[-*•–]|\d{1,2}[.)])\s+/, ''), t = tidy(raw), k = t.toLowerCase(); if (t.length < 3 || known.has(k)) continue; if (mem.length + add.length >= MEM_MAX) { left.push(t); continue; } known.add(k); if (raw.trim().length > NOTE_LEN) cut++; add.push(t); }
+  return { add, left, cut };
+}
 export function applyNotes(mem, { add, drop }) { let l = [...mem.filter(m => !drop.some(d => d.id === m.id)), ...add]; while (l.length > MEM_MAX) { const i = l.findIndex(m => !m.me); l.splice(i < 0 ? 0 : i, 1); } return l; }
 
 /* ---------- who the coach is ---------- */

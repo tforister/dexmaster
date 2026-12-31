@@ -4,7 +4,7 @@ import { DB, load, name, full, rotationsNow, short } from '../db.js';
 import { $, $$, esc, orb, sheet, copy, toast, confirmSheet, IC } from '../ui.js';
 import { store } from '../store.js';
 import { loadGuide, facts, G } from '../guide.js';
-import { ask, md, plainText, checkKey, keyFor, pickModel, MODELS, handoff, claudeLink, coachFile, applyNotes, tidy, MEM_MAX, AskError } from '../ask.js';
+import { ask, md, plainText, checkKey, keyFor, pickModel, MODELS, handoff, claudeLink, coachFile, applyNotes, noteList, MEM_MAX, AskError } from '../ask.js';
 import { evalBox } from './box.js';
 import { bestTeams } from './battle.js';
 import { openSpecies } from './species.js';
@@ -84,7 +84,7 @@ const ABOUT = { claude: 'Best answers, and it can search the web. Most questions
 function setup() {
   const A = store.ai; let by = A.by;
   sheet('Ask settings', `<div class="panel" id="who"></div>
-  <div class="panel"><h3>What Dex remembers</h3><div id="mm"></div><form class="row" id="mf"><input type="text" id="mi" maxlength="160" placeholder="Tell Dex something" aria-label="Tell Dex something"><button class="btn" style="flex:none">Add</button></form><p class="sm mut" style="margin-top:10px">Saved on this phone and in your backups. It goes along with each question.</p></div>
+  <div class="panel"><h3>What Dex remembers</h3><div id="mm"></div><form id="mf"><textarea id="mi" rows="3" placeholder="Tell Dex something, or paste a list" aria-label="Tell Dex something, or paste a list with one thing per line"></textarea><button class="btn block" style="margin-top:9px">Add</button></form><p class="sm mut" style="margin-top:10px">Each line becomes its own note. Saved on this phone and in your backups, and sent along with each question.</p></div>
   <div class="panel"><h3>Use your Claude plan instead</h3><p class="sm mut" style="margin-bottom:12px">Your plan can’t answer inside this app, but it can run the same coach in the Claude app. Save this file, start a Project in Claude, add the file and chat there. Save a fresh one when your box changes a lot.</p><button class="btn block" id="cf">Save coach file</button></div>
   ${store.chat.length ? '<div class="pad"><button class="btn block" id="cl">Clear this chat</button></div>' : ''}`, s => {
     const w = $('#who', s.el), draw = () => {
@@ -102,7 +102,7 @@ function setup() {
       const rm = $('#rm', w); if (rm) rm.onclick = () => confirmSheet('Remove the key?', `To cancel the key itself, delete it in ${g ? 'Google AI Studio' : 'the Claude Console'}.`, 'Remove', () => { A[g ? 'gkey' : 'key'] = ''; store.save('ai'); status(); draw(); });
     }; draw();
     const mm = $('#mm', s.el), mem = () => { mm.innerHTML = store.mem.length ? store.mem.map(m => `<div class="mem"><span>${esc(m.t)}</span><button class="ico" data-x="${esc(m.id)}" aria-label="Forget this">${IC.x}</button></div>`).join('') : '<p class="sm" style="margin-bottom:12px">Nothing yet. Tell it your name, your goals or a trade you’re working on.</p>'; $$('[data-x]', mm).forEach(b => b.onclick = () => { store.mem = store.mem.filter(m => m.id !== b.dataset.x); store.save('mem'); mem(); }); }; mem();
-    $('#mf', s.el).onsubmit = e => { e.preventDefault(); const i = $('#mi', s.el), t = tidy(i.value); if (!t) return; if (store.mem.length >= MEM_MAX) return toast(`That’s ${MEM_MAX} notes. Remove one first.`); store.mem.push({ id: store.uid(), t, at: Date.now(), me: 1 }); store.save('mem'); i.value = ''; mem(); };
+    $('#mf', s.el).onsubmit = e => { e.preventDefault(); const i = $('#mi', s.el), r = noteList(i.value, store.mem); if (!r.add.length) { if (i.value.trim()) toast(r.left.length ? `That’s ${MEM_MAX} notes. Remove one first.` : 'Dex already knows that'); return; } const at = Date.now(); store.mem.push(...r.add.map(t => ({ id: store.uid(), t, at, me: 1 }))); store.save('mem'); i.value = r.left.join('\n'); mem(); toast(r.left.length ? `Added ${r.add.length}. Dex can hold ${MEM_MAX}, so the rest didn’t fit` : r.cut ? `Added ${r.add.length}. ${r.cut} ran long and got trimmed` : `Added ${r.add.length} ${r.add.length > 1 ? 'notes' : 'note'}`); };
     $('#cf', s.el).onclick = async () => { const f = new File([await coachFile(ctx())], 'DexMaster-coach.txt', { type: 'text/plain' }); if (navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f] }); return; } catch (e) { if (e.name === 'AbortError') return; } } const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
     const cl = $('#cl', s.el); if (cl) cl.onclick = () => { s.close(); store.chat = []; store.save('chat'); dispatchEvent(new HashChangeEvent('hashchange')); };
   });
