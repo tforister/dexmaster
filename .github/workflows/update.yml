@@ -1,0 +1,48 @@
+name: Update data and publish
+on:
+  push: { branches: [main] }
+  schedule: [{ cron: '17 9 * * *' }]
+  workflow_dispatch:
+permissions: { contents: write, pages: write, id-token: write }
+concurrency: { group: publish, cancel-in-progress: false }
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: { name: github-pages, url: '${{ steps.deploy.outputs.page_url }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Refresh rankings, moves, schedule, events
+        id: data
+        continue-on-error: true
+        run: node scripts/build-data.mjs
+      - name: Test the new data
+        id: test
+        continue-on-error: true
+        run: node --test tests/run.test.mjs
+      - name: Keep the last good data if the refresh or tests failed
+        if: steps.data.outcome == 'failure' || steps.test.outcome == 'failure'
+        run: |
+          echo "::warning::Refresh or tests failed. Publishing the last good data."
+          git checkout -- data && git clean -fdq data
+          node --test tests/run.test.mjs
+      - name: Save the new data
+        run: |
+          git config user.name "dexmaster-data" && git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data && (git diff --cached --quiet || (git commit -qm "Data update $(date -u +%F)" && git pull -q --rebase && git push -q))
+      - name: Is GitHub Pages switched on?
+        id: pages
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/pages" >/dev/null 2>&1; then echo "on=yes" >> "$GITHUB_OUTPUT"; else echo "::notice::Turn on Pages: Settings > Pages > Source > GitHub Actions, then run this workflow again."; fi
+      - if: steps.pages.outputs.on == 'yes'
+        run: mkdir _site && cp -r index.html manifest.webmanifest sw.js css js data vendor icons _site/ && touch _site/.nojekyll
+      - if: steps.pages.outputs.on == 'yes'
+        uses: actions/configure-pages@v5
+      - if: steps.pages.outputs.on == 'yes'
+        uses: actions/upload-pages-artifact@v3
+        with: { path: _site }
+      - if: steps.pages.outputs.on == 'yes'
+        id: deploy
+        uses: actions/deploy-pages@v4

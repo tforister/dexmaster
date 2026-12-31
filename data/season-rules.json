@@ -1,0 +1,35 @@
+{
+  "_comment": "Hand-checked season facts the automatic feeds do not carry. Everything else in /data is rebuilt nightly.",
+  "season": { "name": "Daydream Destinations", "number": 29, "start": "2026-12-01T21:00:00Z", "end": "2027-03-02T21:00:00Z" },
+  "source": "https://pokemongohub.net/post/guide/gbl-daydream-destinations-update/",
+  "checked": "2026-12-30",
+  "dust4x": ["2026-12-01", "2026-12-22", "2026-12-29", "2027-01-19", "2027-01-26", "2027-02-16", "2027-02-23"],
+  "past": [
+    { "start": "2026-12-01T21:00:00Z", "end": "2026-12-08T21:00:00Z", "formats": ["mega-1500", "mega-2500", "mega-10000"] },
+    { "start": "2026-12-08T21:00:00Z", "end": "2026-12-15T21:00:00Z", "formats": ["mega-1500", "mountain-1500"] },
+    { "start": "2026-12-15T21:00:00Z", "end": "2026-12-22T21:00:00Z", "formats": ["mega-2500", "holiday-1500"] },
+    { "start": "2026-12-22T21:00:00Z", "end": "2026-12-29T21:00:00Z", "formats": ["mega-10000", "holiday-1500"] }
+  ],
+  "formats": {
+    "all-1500": { "name": "Great League", "cp": 1500, "cup": "all", "rules": { "mega": false }, "text": "1,500 CP. No Megas." },
+    "all-2500": { "name": "Ultra League", "cp": 2500, "cup": "all", "rules": { "mega": false }, "text": "2,500 CP. No Megas." },
+    "all-10000": { "name": "Master League", "cp": 10000, "cup": "all", "rules": { "mega": false }, "text": "No CP limit. No Megas." },
+    "mega-1500": { "name": "Great League: Mega Edition", "cp": 1500, "cup": "mega", "rules": { "mega": true }, "text": "1,500 CP. One Mega per team; its CP is lowered to fit." },
+    "mega-2500": { "name": "Ultra League: Mega Edition", "cp": 2500, "cup": "mega", "rules": { "mega": true }, "text": "2,500 CP. One Mega per team; its CP is lowered to fit." },
+    "mega-10000": { "name": "Master League: Mega Edition", "cp": 10000, "cup": "mega", "rules": { "mega": true }, "text": "No CP limit. One Mega per team." },
+    "fighting-1500": { "name": "Fighting Cup", "cp": 1500, "cup": "fighting", "rules": { "mega": false, "include": ["fighting"], "exclude": ["flying", "psychic", "ghost"] }, "text": "1,500 CP. Fighting types only. No Flying, Psychic or Ghost." },
+    "jungle-1500": { "name": "Jungle Cup", "cp": 1500, "cup": "jungle", "from": "all-1500", "rules": { "mega": false, "include": ["normal", "grass", "electric", "bug", "flying", "poison", "ground", "dark"] }, "text": "1,500 CP. Normal, Grass, Electric, Bug, Flying, Poison, Ground and Dark only." },
+    "love-1500": { "name": "Love Cup", "cp": 1500, "cup": "love", "from": "all-1500", "rules": { "mega": false, "idsFromArchive": "love" }, "text": "1,500 CP. Red and pink Pokémon only.", "warn": "The colour list is from the last Love Cup. Check in-game before spending dust." },
+    "euic2027-1500": { "name": "2027 GO EUIC Cup", "cp": 1500, "cup": "euic2027", "rules": { "mega": true, "include": ["electric", "rock", "poison", "ice", "dark"], "exclude": ["grass", "ground", "fighting", "steel", "fairy"], "ban": ["nidorina", "grimer", "lanturn", "magcargo", "sableye", "sableye_mega", "pachirisu", "drapion", "crustle", "malamar", "malamar_mega", "dragalge", "charjabug", "minior_core", "carkol", "coalossal"] }, "text": "1,500 CP. Electric, Rock, Poison, Ice and Dark only. No Grass, Ground, Fighting, Steel or Fairy. 16 Pokémon banned. Megas allowed." },
+    "megacatch-1500": { "name": "Mega Catch Cup", "cp": 1500, "cup": "megacatch", "from": "mega-1500", "rules": { "mega": true, "banTags": ["mythical"], "caughtFrom": "2026-12-01", "caughtTo": "2027-03-02" }, "text": "1,500 CP. Only Pokémon caught this season (since Dec 1). No Mythicals. Megas allowed." },
+    "holiday-1500": { "name": "Holiday Cup", "cp": 1500, "cup": "holiday", "rules": { "mega": false, "include": ["normal", "grass", "electric", "flying", "ice", "ghost"] }, "text": "1,500 CP. Normal, Grass, Electric, Flying, Ice and Ghost only." },
+    "mountain-1500": { "name": "Mountain Cup", "cp": 1500, "cup": "mountain", "rules": { "mega": false, "include": ["rock", "ground", "ice", "steel"] }, "text": "1,500 CP. Rock, Ground, Ice and Steel only." },
+    "little-500": { "name": "Little Cup", "cp": 500, "cup": "little", "rules": { "mega": false }, "text": "500 CP. Unevolved Pokémon that can evolve." }
+  },
+  "nameMap": [
+    ["great league: mega", "mega-1500"], ["ultra league: mega", "mega-2500"], ["master league: mega", "mega-10000"],
+    ["mega catch cup", "megacatch-1500"], ["euic", "euic2027-1500"], ["championship series cup", "euic2027-1500"], ["fighting cup", "fighting-1500"],
+    ["jungle cup", "jungle-1500"], ["love cup", "love-1500"], ["holiday cup", "holiday-1500"], ["mountain cup", "mountain-1500"], ["little cup", "little-500"],
+    ["great league", "all-1500"], ["ultra league", "all-2500"], ["master league", "all-10000"]
+  ]
+}

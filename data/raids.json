@@ -1,0 +1,17 @@
+[
+{"name":"Party Top Hat Pikachu","id":"pikachu","tier":"1-Star","shiny":true,"types":["electric"],"cp":{"min":493,"max":536},"wb":{"min":616,"max":670},"weather":["rainy"]},
+{"name":"Jigglypuff wearing a ribbon","id":"jigglypuff","tier":"1-Star","shiny":true,"types":["normal","fairy"],"cp":{"min":370,"max":413},"wb":{"min":463,"max":517},"weather":["partly cloudy","cloudy"]},
+{"name":"Hoothoot wearing a New Year's outfit","id":"hoothoot","tier":"1-Star","shiny":true,"types":["normal","flying"],"cp":{"min":349,"max":387},"wb":{"min":436,"max":484},"weather":["partly cloudy","windy"]},
+{"name":"Alolan Raichu","id":"raichu_alolan","tier":"3-Star","shiny":true,"types":["electric","psychic"],"cp":{"min":1238,"max":1306},"wb":{"min":1548,"max":1633},"weather":["rainy","windy"]},
+{"name":"Primeape","id":"primeape","tier":"3-Star","shiny":true,"types":["fighting"],"cp":{"min":1239,"max":1307},"wb":{"min":1549,"max":1634},"weather":["cloudy"]},
+{"name":"Absol","id":"absol","tier":"3-Star","shiny":true,"types":["dark"],"cp":{"min":1370,"max":1443},"wb":{"min":1712,"max":1805},"weather":["fog"]},
+{"name":"Lugia","id":"lugia","tier":"5-Star","shiny":true,"types":["psychic","flying"],"cp":{"min":2028,"max":2115},"wb":{"min":2535,"max":2645},"weather":["windy"]},
+{"name":"Mega Glalie","id":"glalie_mega","tier":"Mega","shiny":true,"types":["ice"],"cp":{"min":1138,"max":1203},"wb":{"min":1423,"max":1504},"weather":["snow"]},
+{"name":"Shadow Dratini","id":"dratini_shadow","tier":"1-Star","shiny":true,"types":["dragon"],"cp":{"min":495,"max":574},"wb":{"min":618,"max":717},"weather":["windy"]},
+{"name":"Shadow Cacnea","id":"cacnea_shadow","tier":"1-Star","shiny":true,"types":["grass"],"cp":{"min":618,"max":709},"wb":{"min":773,"max":887},"weather":["sunny"]},
+{"name":"Shadow Inkay","id":"inkay_shadow","tier":"1-Star","shiny":true,"types":["dark","psychic"],"cp":{"min":453,"max":529},"wb":{"min":567,"max":662},"weather":["fog","windy"]},
+{"name":"Shadow Onix","id":"onix_shadow","tier":"3-Star","shiny":true,"types":["rock","ground"],"cp":{"min":541,"max":629},"wb":{"min":677,"max":787},"weather":["partly cloudy","sunny"]},
+{"name":"Shadow Lapras","id":"lapras_shadow","tier":"3-Star","shiny":true,"types":["water","ice"],"cp":{"min":1377,"max":1509},"wb":{"min":1721,"max":1886},"weather":["rainy","snow"]},
+{"name":"Shadow Stantler","id":"stantler_shadow","tier":"3-Star","shiny":true,"types":["normal"],"cp":{"min":1118,"max":1236},"wb":{"min":1398,"max":1546},"weather":["partly cloudy"]},
+{"name":"Shadow Dialga","id":"dialga_shadow","tier":"5-Star","shiny":true,"types":["steel","dragon"],"cp":{"min":2145,"max":2307},"wb":{"min":2682,"max":2884},"weather":["snow","windy"]}
+]

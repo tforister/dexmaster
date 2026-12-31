@@ -1,0 +1,1 @@
+{ "name": "dexmaster", "version": "5.0.0", "private": true, "type": "module", "engines": { "node": ">=22" }, "scripts": { "data": "node scripts/build-data.mjs", "test": "node --test tests/run.test.mjs", "start": "python3 -m http.server 8123" } }
