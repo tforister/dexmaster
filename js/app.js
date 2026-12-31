@@ -1,8 +1,8 @@
 import { init, DB, load, rotationsNow } from './db.js';
 import { $, $$, esc, closeAll, toast } from './ui.js';
 import { store } from './store.js';
-import home from './views/home.js'; import battle from './views/battle.js'; import meta from './views/meta.js'; import add from './views/add.js'; import box from './views/box.js'; import more from './views/more.js';
-const V = { home, battle, meta, add, box, more };
+import home from './views/home.js'; import battle from './views/battle.js'; import meta from './views/meta.js'; import add from './views/add.js'; import box from './views/box.js'; import ask from './views/ask.js'; import more from './views/more.js';
+const V = { home, battle, meta, add, ask, box, more };
 const view = $('#view'); let cur;
 export function go(h) { if (location.hash === '#' + h) route(); else location.hash = h; }
 function route() {
@@ -17,7 +17,7 @@ store.onfull = () => toast('This browser is out of storage. Export a backup from
 init().then(() => {
   addEventListener('hashchange', route); route();
   // Save this week's and next week's formats for offline use, one at a time, once the first screen is up.
-  setTimeout(async () => { const { cur, next } = rotationsNow(), f = new Set([cur, next[0]].filter(Boolean).flatMap(r => r.formats).filter(x => DB.formats.has(x))); for (const x of [...[...f].map(i => `formats/${i}.json`), 'raids.json', 'events.json', 'rocket.json']) await load(x).catch(() => { }); }, 5000);
+  setTimeout(async () => { const { cur, next } = rotationsNow(), f = new Set([cur, next[0]].filter(Boolean).flatMap(r => r.formats).filter(x => DB.formats.has(x))); for (const x of [...[...f].map(i => `formats/${i}.json`), 'raids.json', 'events.json', 'rocket.json', 'guide.json', 'guide-notes.json']) await load(x).catch(() => { }); }, 5000);
 }).catch(fail);
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   navigator.serviceWorker.register('sw.js').then(r => {

@@ -9,6 +9,7 @@ import { evalBox, openEntry } from './box.js';
 import { specId } from '../boxlogic.js';
 
 const I = {
+  ask: '<svg viewBox="0 0 24 24"><path d="M5 5h14a1 1 0 011 1v9a1 1 0 01-1 1h-7l-4.500 4v-4H5a1 1 0 01-1-1V6a1 1 0 011-1z"/></svg>',
   cam: '<svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.500"/></svg>',
   scan: '<svg viewBox="0 0 24 24"><path d="M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3M4 12h16"/></svg>',
   rank: '<svg viewBox="0 0 24 24"><path d="M5 20v-7M10 20V9M15 20v-9M20 20V4"/></svg>',
@@ -29,6 +30,7 @@ export default {
       : `<header class="field"><div class="kick"><span class="brand">DexMaster</span></div><h1>Make it yours</h1><p class="sub">Use a screenshot of your trainer page as your Home screen. It stays on this phone.</p><button class="btn hero-add" id="ed">${I.cam} Choose screenshot</button></header>`}
     <input type="file" id="ph" accept="image/*" hidden>
     <div class="scroll plays">${live.map(f => { const x = DB.formats.get(f); return `<a class="play" data-lg="${lgKey(x)}" href="#battle-${f}"><b>${esc(short(f))}</b><span>${cur ? `Ends in <i data-end>${until(cur.end)}</i>` : `Starts in ${until(next[0].start)}`}</span></a>`; }).join('')}${next[0] && cur ? `<a class="play nx" href="#battle-${next[0].formats.find(f => DB.formats.has(f)) || live[0]}"><b>Next up</b><span>${next[0].formats.map(f => esc(short(f))).join(', ')}</span></a>` : ''}</div>
+    <a class="askbar" href="#ask">${I.ask}<span>Ask anything about Pokémon GO</span></a>
     <div class="quick"><a href="#add">${I.scan}Scan</a><a href="#meta-${live[0] || 'all-1500'}">${I.rank}Rankings</a><a href="#more-sim">${I.sim}Simulate</a><a href="#more-search">${I.find}Find</a></div>
     <div class="sec"><h2>Team to try</h2><button class="lnk" id="an">Show another</button></div><div id="tm"><div class="team" style="min-height:236px"></div></div>
     <div class="sec"><h2>Your box</h2>${ev ? `<a class="lnk" href="#box">See all ${n0(store.box.length)}</a>` : ''}</div>

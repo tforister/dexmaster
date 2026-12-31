@@ -3,13 +3,14 @@ const K = 'dm5_';
 const get = (k, d) => { try { const v = localStorage.getItem(K + k); return v ? JSON.parse(v) : d; } catch { return d; } };
 let warned = false;
 export const store = {
-  box: get('box', []), teams: get('teams', []), log: get('log', []), rating: get('rating', []), card: get('card', null),
+  box: get('box', []), teams: get('teams', []), log: get('log', []), rating: get('rating', []), card: get('card', null), chat: get('chat', []), ai: Object.assign({ key: '', model: 'claude-sonnet-5-6', cap: 5, m: '', usd: 0 }, get('ai', {})),
   settings: Object.assign({ theme: 'light', maxLv: 50, protect: true, shiny: true, lastFmt: null, lastBackup: 0 }, get('settings', {})),
   onfull: null,
   save(...keys) {
     for (const k of keys) try { localStorage.setItem(K + k, JSON.stringify(this[k])); } catch { if (!warned) { warned = true; this.onfull?.(); } }
   },
   uid: () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
+  /* ai (the API key) and chat are left out of backups on purpose. */
   backup() { return JSON.stringify({ app: 'DexMaster', v: 5, at: new Date().toISOString(), box: this.box, teams: this.teams, log: this.log, rating: this.rating, card: this.card, settings: this.settings }); },
   restore(t) {
     const d = JSON.parse(t); if (d.app !== 'DexMaster' || !Array.isArray(d.box)) throw new Error('This is not a DexMaster backup.');

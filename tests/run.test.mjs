@@ -46,3 +46,51 @@ test('every Pokémon has a picture address', () => {
 });
 test('schedule is usable', () => { for (const r of season.rotations) { assert.ok(Date.parse(r.start) < Date.parse(r.end)); assert.ok(r.formats.length); } });
 test('offline list matches the files on disk', () => { const l = [...fs.readFileSync(new URL('sw.js', root), 'utf8').match(/SHELL = \[([\s\S]*?)\];/)[1].matchAll(/'([^']+)'/g)].map(m => m[1]).filter(x => x !== './'); l.forEach(f => assert.ok(fs.existsSync(new URL(f, root)), f)); for (const f of [...fs.readdirSync(new URL('js', root)).filter(f => f.endsWith('.js')).map(f => 'js/' + f), ...fs.readdirSync(new URL('js/views', root)).map(f => 'js/views/' + f)]) assert.ok(l.includes(f), f + ' missing from sw.js'); });
+/* ---------- Ask ---------- */
+import * as Q from '../js/guide.js'; import * as A from '../js/ask.js';
+const NEC = 'doing a lucky distance trade for a shiny necromaza, which moves does it need for the adventure effect once I fuse it';
+const asJson = d => ({ ok: true, status: 200, json: async () => d }), local = async u => asJson(J(String(u).replace(/^data\//, '')));
+const sse = l => new Response(l.map(e => `event: ${e.type}\r\ndata: ${JSON.stringify(e)}\r\n\r\n`).join(''), { headers: { 'content-type': 'text/event-stream' } });
+const blk = (i, b, ...d) => [{ type: 'content_block_start', index: i, content_block: b }, ...d.map(delta => ({ type: 'content_block_delta', index: i, delta })), { type: 'content_block_stop', index: i }], msg = (stop, usage, ...b) => [{ type: 'message_start', message: { usage: { input_tokens: 1000, output_tokens: 1 } } }, { type: 'ping' }, ...b.flat(), { type: 'message_delta', delta: { stop_reason: stop }, usage }, { type: 'message_stop' }];
+Q.setGuide(J('guide.json'), J('guide-notes.json'));
+test('guide: fusion and Adventure Effect facts are complete', () => {
+  const g = J('guide.json'), n = J('guide-notes.json'); assert.ok(g.fx.length >= 11);
+  for (const x of g.fx) { assert.ok(n.effects[x.move] || g.gaps.includes(x.move), `no description for ${x.move}`); assert.ok(x.ids.length && x.ids.every(i => D.sp(i)), x.move); assert.ok(x.how && x.min && x.candy, x.move); }
+  const nec = g.fuse.filter(f => f.from === 'necrozma'); assert.equal(nec.length, 2); assert.ok(nec.every(f => !f.need)); assert.ok(g.fuse.filter(f => f.from === 'kyurem').every(f => f.need === 'GLACIATE'));
+  assert.ok(g.noTrade.includes('mew') && g.noTrade.includes('necrozma_dusk_mane') && !g.noTrade.includes('necrozma') && !g.noTrade.includes('melmetal')); assert.equal(g.remote.days, 30);
+});
+test('Ask finds the Pokémon in a question, misspelled or not', () => {
+  const same = (q, ...ids) => assert.deepEqual(Q.spot(q), ids, q); same(NEC, 'necrozma'); same('best moves for shadow mewtwo in master league', 'mewtwo_shadow'); same('how do i beat mega charizard y', 'charizard_mega_y'); same('is alolan ninetails good', 'ninetales_alolan'); same('mr mime or mime jr', 'mr_mime', 'mime_jr'); same('kyrem black fusion', 'kyurem'); same('garchomps vs dragonites', 'garchomp', 'dragonite'); same('nidoran', 'nidoran_female');
+  for (const q of ['what should I power up with my stardust', 'My beautiful machine is distance training for an adventure', 'which team should I run in great league', 'how do distance trades work']) same(q);
+});
+test('Ask answers the Necrozma question from the app’s own data', async () => {
+  const f = globalThis.fetch; globalThis.fetch = local; try {
+    const box = [mon('n', 'necrozma', [10, 11, 13], 20)], c = await Q.facts(NEC, box, B.evaluate(box)), t = A.factText(c);
+    assert.match(t, /Any moveset works/); assert.match(t, /Trade Necrozma before you fuse it/); assert.match(t, /More than 30 days ago/); assert.match(t, /10\/11\/13/); assert.equal((await Q.facts('Which team should I run in Great League?', box, B.evaluate(box)))[0].rows.length, 4); assert.equal((await Q.facts('when is the next event', box, null))[0]?.t ?? 'Events', 'Events'); const h = await A.handoff(NEC, { box, ev: B.evaluate(box), settings: { maxLv: 50 } }, c); assert.ok(h.startsWith(NEC) && A.claudeLink(h).length < 14000);
+  } finally { globalThis.fetch = f; }
+});
+test('Ask: lookups, web sources, cost, and blocks go back unchanged', async () => {
+  const f = globalThis.fetch, sent = [], think = { type: 'thinking', thinking: 'hm', signature: 'SIG' }, replies = [
+    msg('tool_use', { output_tokens: 100 }, blk(0, { type: 'thinking', thinking: '', signature: '' }, { type: 'thinking_delta', thinking: 'h' }, { type: 'thinking_delta', thinking: 'm' }, { type: 'signature_delta', signature: 'SIG' }), blk(1, { type: 'text', text: '' }, { type: 'text_delta', text: 'Let me check.' }), blk(2, { type: 'tool_use', id: 't1', name: 'pokemon', input: {} }, { type: 'input_json_delta', partial_json: '{"name":' }, { type: 'input_json_delta', partial_json: '"necrozma"}' })),
+    msg('end_turn', { output_tokens: 200, server_tool_use: { web_search_requests: 1 } }, blk(0, { type: 'server_tool_use', id: 's1', name: 'web_search', input: {} }, { type: 'input_json_delta', partial_json: '{"query":"shiny necrozma"}' }), blk(1, { type: 'web_search_tool_result', tool_use_id: 's1', content: [{ type: 'web_search_result', url: 'https://a.test', title: 'A', encrypted_content: 'x' }] }), blk(2, { type: 'text', text: '' }, { type: 'text_delta', text: 'Any moves work. ' }), blk(3, { type: 'text', text: '', citations: [] }, { type: 'text_delta', text: 'Trade first.' }, { type: 'citations_delta', citation: { type: 'web_search_result_location', url: 'https://a.test/x', title: 'A page', cited_text: '' } }))];
+  globalThis.fetch = async (u, o) => { if (!String(u).startsWith('https://api.anthropic.com/')) return local(u); sent.push({ h: o.headers, b: JSON.parse(o.body) }); return sse(replies.shift()); };
+  try {
+    const box = [mon('n', 'necrozma', [10, 11, 13], 20)], said = [], r = await A.ask({ q: NEC, history: [{ q: 'hi', a: 'hello' }], ctx: { box, ev: B.evaluate(box), settings: { maxLv: 50 } }, ai: { key: 'k', model: 'claude-sonnet-5-6' }, on: { status: s => said.push(s) } });
+    assert.equal(r.a, 'Any moves work. Trade first.⟦1⟧'); assert.deepEqual(r.src, [['A page', 'https://a.test/x']]); assert.deepEqual(r.ids, ['necrozma']); assert.ok(said.includes('Looking up necrozma') && said.some(s => /shiny necrozma/.test(s)));
+    assert.ok(Math.abs(r.usd - ((2000 * 2 + 300 * 10) / 1e6 + .01)) < 1e-9); const [a, b] = sent.map(s => s.b); assert.deepEqual(b.system, a.system); assert.deepEqual(b.tools, a.tools); assert.deepEqual(b.messages.slice(0, 3), a.messages);
+    assert.deepEqual(b.messages[3].content, [think, { type: 'text', text: 'Let me check.' }, { type: 'tool_use', id: 't1', name: 'pokemon', input: { name: 'necrozma' } }]); const o = JSON.parse(b.messages[4].content[0].content); assert.equal(o.fusion[0].move_needed_first, 'none'); assert.equal(o.owned_by_trainer[0].ivs_atk_def_hp, '10/11/13'); assert.ok(!('_ids' in o));
+    assert.ok(!JSON.stringify(sent.map(s => s.b)).includes('"k"')); assert.ok(!('temperature' in a) && !a.tool_choice); assert.match(a.system[0].text, /No move is required first/);
+  } finally { globalThis.fetch = f; }
+});
+test('Ask: errors are plain, and web search can be missing', async () => {
+  const f = globalThis.fetch, ctx = { box: [], ev: null, settings: { maxLv: 50 } }, bad = (status, message) => new Response(JSON.stringify({ error: { message } }), { status }), go = async l => { let k = 0; const seen = []; globalThis.fetch = async (u, o) => { if (!String(u).startsWith('https://api')) return local(u); seen.push(JSON.parse(o.body)); return l[k++](); }; return [await A.ask({ q: 'hi', ctx, ai: { key: 'k' } }), seen]; };
+  try {
+    await assert.rejects(go([() => bad(401, 'invalid x-api-key')]), e => e.kind === 'key'); await assert.rejects(go([() => bad(400, 'Your credit balance is too low')]), e => e.kind === 'credit'); await assert.rejects(go([() => bad(429, 'x')]), e => e.kind === 'busy');
+    await assert.rejects(go([() => sse(msg('end_turn', {}, blk(0, { type: 'text', text: '' }, { type: 'text_delta', text: 'half' })).slice(0, -2))]), e => e.kind === 'offline');
+    const [r, seen] = await go([() => bad(400, 'web search is not enabled for this organization'), () => sse(msg('end_turn', { output_tokens: 5 }, blk(0, { type: 'text', text: 'Yes.' })))]); assert.equal(r.a, 'Yes.'); assert.equal(r.notes.length, 1); assert.ok(!seen[1].tools.some(t => t.name === 'web_search'));
+  } finally { globalThis.fetch = f; }
+});
+test('Ask: answers can’t inject markup, and backups never hold the key', () => {
+  const h = A.md('<img src=x onerror=alert(1)> **bold** [a](javascript:alert(1)) [b](https://x.test/"onclick=alert) ⟦1⟧ ⟦9⟧\n\n1. one\n2. two\n\n- a', [['t', 'https://y.test/?a="><script>']]); assert.ok(!/<img|<script|href="javascript|"onclick/.test(h), h); assert.match(h, /<b>bold<\/b>/); assert.match(h, /<ol><li>one<\/li><li>two<\/li><\/ol><ul><li>a<\/li><\/ul>/);
+  const s = fs.readFileSync(new URL('js/store.js', root), 'utf8').match(/backup\(\)[^\n]+/)[0]; assert.ok(!/\bai\b|chat/.test(s));
+});

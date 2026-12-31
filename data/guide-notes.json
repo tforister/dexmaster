@@ -1,0 +1,51 @@
+{
+  "checked": "2026-12-31",
+  "effects": {
+    "ROAR_OF_TIME": "Freezes the timers on Incense, Daily Adventure Incense, Lucky Eggs and Star Pieces.",
+    "SPACIAL_REND": "Wild Pokémon can be tapped from about twice as far away.",
+    "SUNSTEEL_STRIKE": "Pulls in daytime spawns at any hour and lets daytime-only evolutions happen.",
+    "MOONGEIST_BEAM": "Pulls in nighttime spawns at any hour and lets night-only evolutions happen.",
+    "FREEZE_SHOCK": "Pokémon you meet hold still, and catching them gets easier.",
+    "ICE_BURN": "The target ring shrinks more slowly, so Excellent Throws are easier.",
+    "BEHEMOTH_BLADE": "Your Pokémon hit harder: 10% in raids, 5% in Max Battles.",
+    "BEHEMOTH_BASH": "Your Pokémon take hits better: 10% more defense in raids, 5% in Max Battles.",
+    "DYNAMAX_CANNON": "Max Moves count as one level higher in Max Battles, except on Zacian and Zamazenta.",
+    "DYNAMIC_PUNCH_PLUS": "More damage to Mega-Evolved bosses in Mega and Super Mega Raids. Super Mega shields break two at a time.",
+    "FUTURE_SIGHT_PLUS": "A Pokémon glows in its encounter when it will appraise at three stars or better."
+  },
+  "extra": [
+    { "move": "DYNAMIC_PUNCH_PLUS", "ids": ["mewtwo_mega_x"], "candy": 5, "energy": 75, "min": 10, "how": "Mega Evolve Mewtwo into Mega Mewtwo X. After that first time it also works while Mewtwo is not Mega Evolved." },
+    { "move": "FUTURE_SIGHT_PLUS", "ids": ["mewtwo_mega_y"], "candy": 5, "energy": 75, "min": 12, "how": "Mega Evolve Mewtwo into Mega Mewtwo Y. After that first time it also works while Mewtwo is not Mega Evolved." }
+  ],
+  "effectSrc": [["Pokémon GO: Necrozma effects", "https://pokemongolive.com/post/fusion-adventure-effects-necrozma/"], ["Pokémon GO: Mewtwo effects", "https://pokemongo.com/news/more-mega-updates-2026"], ["GO Hub: every Adventure Effect", "https://pokemongohub.net/post/guide/full-list-of-adventure-effects-in-pokemon-go/"]],
+  "fuse": {
+    "rules": [
+      "Shiny, Lucky and IVs all come from the base Pokémon (Necrozma or Kyurem). The partner’s don’t matter, so use a spare one.",
+      "A fused Pokémon can’t be traded or sent to Pokémon HOME. Trade first, fuse after.",
+      "A Shadow or Purified partner can’t be used.",
+      "Separating is free. Fusing again costs the full amount again.",
+      "Don’t use a TM on the signature move: no TM teaches Sunsteel Strike or Moongeist Beam."
+    ],
+    "src": [["Pokémon GO: Necrozma effects", "https://pokemongolive.com/post/fusion-adventure-effects-necrozma/"], ["GO Hub: fusion guide", "https://pokemongohub.net/post/article/go-hub-guide-to-fusions-in-pokemon-go/"]]
+  },
+  "remote": {
+    "rules": [
+      "Both of you must be Forever Friends, one level above Best Friends (180 friendship points in all). The first Remote Trade comes with the level; each later one takes 90 more points with that friend.",
+      "If you are Lucky Friends too, your next completed trade together is Lucky even at a distance, and then the Lucky status is used up.",
+      "It never counts as your Special Trade for the day, even for a Shiny or Legendary.",
+      "Not allowed: Shadow, Mythical, fused, Crowned or already traded Pokémon, your current buddy, one that is Mega Evolved now, and anything in a Gym, Power Spot or Playground.",
+      "The official pages give no Stardust price for Remote Trades. Check the total on the confirm screen."
+    ],
+    "src": [["Pokémon GO: Remote Trades", "https://pokemongo.com/news/pgo-remote-trade-2025"], ["Help Center: trading remotely", "https://niantic.helpshift.com/hc/en/6-pokemon-go/faq/5312-trading-remotely/"]]
+  },
+  "trade": {
+    "rules": [
+      "In person you need to be within about 100 m and both at Trainer Level 10 or higher.",
+      "Special Trades are Legendary, Ultra Beast, Shiny, Purified or Gigantamax Pokémon, and anything new to either Pokédex. One a day in person.",
+      "Trading rerolls the IVs. The lowest each can land on: Ultra Friends 3, Best Friends 5, Lucky trade 12.",
+      "Lucky Pokémon cost half the Stardust to power up.",
+      "Each Pokémon can be traded once, ever."
+    ],
+    "src": [["GO Hub: trading guide", "https://pokemongohub.net/post/guide/pokemon-go-trading-ultimate-go-hub-guide/"], ["Bulbapedia: trading", "https://bulbapedia.bulbagarden.net/wiki/Trade_(GO)"]]
+  }
+}

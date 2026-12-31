@@ -5,6 +5,7 @@
 import fs from 'node:fs'; import path from 'node:path'; import crypto from 'node:crypto'; import { fileURLToPath } from 'node:url';
 import { loadEngine } from './engine-node.mjs';
 import { generate, scoreTeam, assignRoles, legalTeam, eligible, baseId, isMega } from '../js/team.js';
+import { buildGuide } from './build-guide.mjs';
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), OUT = path.join(ROOT, 'data');
 const li = process.argv.indexOf('--local'), LOCAL = li > 0 ? process.argv[li + 1] : null, FORCE = process.argv.includes('--force');
 const ENGINE_REV = 'e4'; // bump when scoring or matrix logic changes, to force a rebuild
@@ -41,6 +42,7 @@ function idFrom(name, form) {
 let evo = prev?.evo || {}, pve = prev?.pve || {};
 try {
   const raw = await J('gm:gm.json'); evo = {}; pve = {};
+  try { write('guide.json', buildGuide(raw, { idFrom, P, notes: JSON.parse(fs.readFileSync(path.join(OUT, 'guide-notes.json'), 'utf8')) })); } catch (e) { console.warn('Keeping the previous guide:', e.message); }
   const T = { ITEM_TROY_DISK_MOSSY: 'Mossy Lure', ITEM_TROY_DISK_GLACIAL: 'Glacial Lure', ITEM_TROY_DISK_MAGNETIC: 'Magnetic Lure', ITEM_TROY_DISK_RAINY: 'Rainy Lure', ITEM_TROY_DISK_SPARKLY: 'Golden Lure' };
   const nice = s => s.replace(/^ITEM_/, '').replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
   for (const { data: d } of raw) {

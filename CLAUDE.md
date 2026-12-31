@@ -5,6 +5,8 @@ Static PWA on GitHub Pages. Plain ES modules, no framework, no build step. Used 
 ## Where things are
 - `js/views/home.js` is the start screen: trainer photo, live leagues, a team, box, raids, events.
 - `js/calc.js` CP, levels, IV ranks, costs. `js/team.js` team scoring and generation (shared with the data build). `js/boxlogic.js` import, verdicts, ownership, search strings, scan solver. `js/scan.js` screenshot and video reading. `js/views/` one file per screen.
+- Ask: `js/guide.js` finds Pokémon in a question, builds the free answers and holds the AI’s read-only lookups. `js/ask.js` calls Claude with the user’s own key and formats answers. `js/views/ask.js` is the screen.
+- `data/guide.json` is built nightly from the game file by `scripts/build-guide.mjs` (fusions, Adventure Effects, trade limits). `data/guide-notes.json` is edited by hand: wording, trade and fusion rules, each with sources.
 - `js/sim-core.js` wraps PvPoke's own engine in `vendor/pvpoke/` (unmodified except `shim.js`, which is ours). Runs in `js/worker.js` and in Node.
 - `scripts/build-data.mjs` writes everything in `data/` except `data/season-rules.json`, which is edited by hand.
 - `.github/workflows/update.yml` refreshes data nightly, tests, commits `data/`, and deploys. If tests fail it publishes the last good data.
@@ -15,8 +17,11 @@ Static PWA on GitHub Pages. Plain ES modules, no framework, no build step. Used 
 3. If PvPoke changed its engine (`src/js/battle`, `src/js/pokemon` in pvpoke/pvpoke), copy the new files into `vendor/pvpoke/`, regenerate `tests/fixture.json` from its leads rankings, and make sure the ratings test passes.
 
 4. If new regional, Mega or alternate forms were added, run `npm run art` to refresh `data/art.json` (a map only). Unmapped forms show the base picture.
+5. Ask: if `data/guide.json` has entries in `gaps`, add a description for each to `effects` in `data/guide-notes.json` from an official source. Check pokemongo.com for changes to trading, fusion, Mega or Adventure Effect rules; correct the notes and their `checked` date. Drop an `extra` entry once the game file covers it.
+6. Ask models: check that the IDs and prices in `MODELS` (`js/ask.js`) still match platform.claude.com/docs/en/about-claude/pricing.
 
 ## Rules
+- The Claude API key (`dm5_ai`) stays on the phone: never log it, commit it, add it to `backup()` or send it anywhere but api.anthropic.com. Never add third-party scripts to the app. AI and web text goes through `md()` or `esc()` before it reaches the page. The AI’s lookups stay read-only.
 - Run `npm test` before every push. Bump `V` in `sw.js` whenever any app file changes, or phones keep the old copy. New files go in `SHELL`.
 - `localStorage` keys start with `dm5_`. Never rename or drop one: it is the user's only copy of their box. Add a migration instead.
 - Never commit anyone's collection data. Pokémon pictures load from PokeAPI at run time (`artUrl` in `js/db.js`) and are cached on the phone; never commit art. The Home photo is the user's own screenshot, kept only in `dm5_card`; never commit it.
