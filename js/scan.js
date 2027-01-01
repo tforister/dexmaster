@@ -280,7 +280,7 @@ export async function readKg(src, hpY, first = null, bars = null) { // bars: whe
   for (const i of tries) {
     const y = Math.round(hpY + W * KG[i] - h / 2); if (y + h > src.height || y < 0 || (bars && hpY + W * (KG[i] + .02) > bars - W * .322)) continue; const d = g.getImageData(x0, y, w, h).data, l = []; for (let k = 0; k < d.length; k += 4) l.push(.3 * d[k] + .59 * d[k + 1] + .11 * d[k + 2]); const s = [...l].sort((a, b) => a - b), lo = s[Math.floor(s.length * .015)], hi = s[Math.floor(s.length * .7)]; if (hi - lo < 34) continue;
     const ink = l.filter(v => v < (lo + hi) / 2).length / l.length; if (ink < .02 || ink > .32) continue; // a coloured tag, or nothing
-    const cut = lo + (hi - lo) * .52, soft = lo + (hi - lo) * .7, t = (await E.kilo(crop(src, x0, y, w, h, (r, q, b) => { const v = .3 * r + .59 * q + .11 * b; return v < cut ? 0 : v < soft ? 128 : 255; }, 72))).replace(/\s/g, ''), m = t.match(/(\d{1,5}(?:\.\d{1,2})?)k/i), n = m && (/\./.test(m[1]) || m[1].length < 4 ? +m[1] : +m[1] / 100); if (n > 0) return { kg: n, row: i }; // a lost decimal point
+    const cut = lo + (hi - lo) * .52, soft = lo + (hi - lo) * .7, t = (await E.kilo(crop(src, x0, y, w, h, (r, q, b) => { const v = .3 * r + .59 * q + .11 * b; return v < cut ? 0 : v < soft ? 128 : 255; }, 72))).replace(/\s/g, ''), m = t.match(/(\d{1,5}(?:\.\d{1,2})?)k/i); if (+m?.[1] > 0) return { kg: /\.\d/.test(m[1]) ? +m[1] : undefined, row: i }; // without its decimal point 2.16 kg reads as 216, and only 1 in 100 really is a whole number: no weight is better than a wrong one
   } return null;
 }
 /* The coloured type icons beside the weight tell regional forms apart: many share every number with the usual form.
@@ -406,7 +406,7 @@ export async function readStill(src, w0, h0, { tags = [] } = {}) {
   if (tab) { const m = await readMoves(big, im, tab, idsOf(out)); if (m.mv?.some(Boolean)) out.mv = m.mv; if (m.shadow) out.sh = 1; else if (m.purified) out.sh = 2; else if (m.end && !tab.pvp && out.mv) out.sh = 0; }
   const rib = !bars && findRibbon(im); if (rib) { const r = await readMaxMoves(big, rib * k); if (r) { out.xm = r.xm; out.mx ??= r.mx ?? undefined; } }
   if (hb) { const t = await readTags(big, hb.y * k, tags); if (t.length) { out.tg = t; fromTags(out); } } if (!bars && purifyButton(im, hb ? hb.y : 0)) out.sh = 1;
-  out.thumb = thumb(big, .7); big.width = big.height = small.width = small.height = 0; return byType(settle(out), types);
+  out.thumb = thumb(big, .7, 400); big.width = big.height = small.width = small.height = 0; return byType(settle(out), types);
 }
 export async function readFile(file, opt) {
   const url = URL.createObjectURL(file);
@@ -470,8 +470,8 @@ export async function readVideo(file, { onfound, ondrop, onprogress, ondust, onc
       if (cur?.gym && !pend && cur.key === key) { cur.gone = true; ondrop?.(cur.id); } // its HP was only hidden for a moment
       let k = null; if (!cur || pend || cur.gym || far(cur.sg, sg) >= .2) start(sg, t);
       else if (cur.deep) { // at the top again without a swipe being seen: scrolled back, or the next one
-        k = await readKg(still(), hb.y * kB, kgRow, bars && bars.y0 * kB); if (cur.out.kg && k ? k.kg !== cur.out.kg && !(far(cur.sg, sg) < .08 && kgLike(k.kg, cur.out.kg)) : false) { start(sg, t); cur.back = true; } else cur.deep = false; }
-      else if (cur.skip && far(cur.sg, sg, 2) > .015) { k = await readKg(still(), hb.y * kB, kgRow, bars && bars.y0 * kB); if (k && cur.out.kg && k.kg !== cur.out.kg) start(sg, t); } // a twin slid in while skipping ahead
+        k = await readKg(still(), hb.y * kB, kgRow, bars && bars.y0 * kB); if (cur.out.kg && k?.kg ? k.kg !== cur.out.kg && !(far(cur.sg, sg) < .08 && kgLike(k.kg, cur.out.kg)) : false) { start(sg, t); cur.back = true; } else cur.deep = false; }
+      else if (cur.skip && far(cur.sg, sg, 2) > .015) { k = await readKg(still(), hb.y * kB, kgRow, bars && bars.y0 * kB); if (k?.kg && cur.out.kg && k.kg !== cur.out.kg) start(sg, t); } // a twin slid in while skipping ahead
       cur.seen++; const lucky = isLucky(im, hb.y); if (!cur.out.exact || cur.g == null) cur.g = gauge(im, hb.y, lucky) ?? cur.g; if (isBuddy(im, hb.y, lucky)) cur.out.bb = 1; if (lucky) cur.out.lk = 1; if (!cur.out.mx && (cur.mxB = (cur.mxB || 0) + 1) < 9) { const m = maxBadge(im, hb.y, !!bars); if (m && m === cur.mxS) { cur.out.mx = m; if (past.includes(cur)) emit(); } cur.mxS = m; } // the same answer twice
       if (!cur.out.exact && cur.seen < 7) { still(); look(cur.eye, cpShapes(peak, peak.width, hb.y * kB, lucky, box, cur.eye.dy)); }
       if (!cur.out.kg && cur.kgT < 5) { cur.kgT++; k ||= await readKg(still(), hb.y * kB, kgRow, bars && bars.y0 * kB); if (k) { cur.out.kg = k.kg; kgRow = k.row; if (past.includes(cur)) emit(); } }
@@ -482,7 +482,7 @@ export async function readVideo(file, { onfound, ondrop, onprogress, ondust, onc
         if (cur.key && cur.key !== kk) { if (cur.out.exact) { start(sg, t); cur.seen = 1; cur.seenKey = key; if (lucky) cur.out.lk = 1; look(cur.eye, cpShapes(peak, peak.width, hb.y * kB, lucky, box)); const w = await readKg(big, hb.y * kB, kgRow, bb.y0); if (w) { cur.out.kg = w.kg; cur.types = readTypes(im, hb.y, w.row); } } else cur.reads = []; } else if (cur.key === kk && cur.out.exact && cur.story) continue; cur.tries++; cur.key = kk;
         let told = false; if (!cur.story || !cur.out.who) { const st = await readStory(big, bb), who = cur.out.who ? '' : whoIs(st.who); if (st.cd) { cur.out.cd = st.cd; cur.story = true; } if (who) { cur.out.who = who; told = true; } if (!cur.out.cd) cur.out.cd = await readBadge(big, hb.y * kB) || undefined; }
         if (!cur.out.exact || (told && !fitsName(cur.out))) { const was = cur.out, known = cur.tries === 1 && was.hp && was.text ? { hp: was.hp, text: was.text } : null, r = await identify(big, hb.y * kB, bb.iv, lucky, { reads: cur.reads, g: cur.g, eye: cur.eye, known, buddy: was.bb, who: was.who }); cur.out = { ...was, ...r, iv: bb.iv }; }
-        if (!cur.mkd) { cur.mkd = 1; const mk = await readMark(big, hb.y * kB, lucky, cur.out.text); if (mk) cur.out.mk = mk; } cur.out.thumb = thumb(big, .6, cur.out.exact ? 160 : 330); await pills(big, hb.y * kB); emit();
+        if (!cur.mkd) { cur.mkd = 1; const mk = await readMark(big, hb.y * kB, lucky, cur.out.text); if (mk) cur.out.mk = mk; } cur.out.thumb = thumb(big, .6, cur.out.exact ? 160 : 400); await pills(big, hb.y * kB); emit();
       } else if (bars && cur.sg.v && cur.out.exact && cur.out.kg && cur.story) { cur.skip = true; t += step; } // all of it is read: look for the next one
       else if (!bars) {
         if (!cur.out.iv && (cur.tries < 3 ? !cur.out.text || vague(cur.out) : !cur.out.cp && cur.tries < 7 && cur.seen % 5 === 0)) { cur.tries++; const big = still(), r = await identify(big, hb.y * kB, null, lucky, { reads: cur.reads, eye: cur.eye }); Object.assign(cur.out, r, { exact: false }); if (!cur.mkd) { cur.mkd = 1; const mk = await readMark(big, hb.y * kB, lucky, cur.out.text); if (mk) cur.out.mk = mk; } cur.out.thumb = thumb(big, .6); if (past.includes(cur)) emit(); }

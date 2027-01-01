@@ -158,15 +158,15 @@ export async function readList(file, { onprogress, stopped = () => false } = {})
   const B = await looks(), v = document.createElement('video'), url = URL.createObjectURL(file); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = url;
   await new Promise((ok, no) => { v.onloadeddata = ok; v.onerror = () => no(new Error('This recording could not be opened in the browser.')); v.load(); });
   const seek = t => new Promise(ok => { const d = setTimeout(ok, 3000); v.onseeked = () => { clearTimeout(d); ok(); }; v.currentTime = t; }), end = v.duration, VW = v.videoWidth, k = VW / LW, H = Math.round(v.videoHeight / k), mk = (w, h) => { const c = document.createElement('canvas'); c.width = Math.round(w); c.height = Math.round(h); return c; }, c = mk(LW, H), x = c.getContext('2d', { willReadFrequently: true }), sh = Math.round(VW * .09), s = mk(VW, sh), sx = s.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high';
-  const R = new Rows(), items = [], where = [], totals = new Map(); let read = 0, t = 0, step = .3, none = 0, tries = 0;
+  const R = new Rows(), items = [], where = [], totals = new Map(); let read = 0, t = 0, step = .3, none = 0, tries = 0, blank = -1;
   const grab = y => { const top = Math.round(y * k - VW * .085); sx.drawImage(v, 0, top, VW, sh, 0, 0, VW, sh); return { strip: sx.getImageData(0, 0, VW, sh), base: y * k - top }; };
   const finish = async to => { for (; read < to; read++) { const q = R.seq[read]; if (R.gaps.some(g => g.at === read)) where.push({ at: items.length, t: q.views[0]?.t || 0 }); for (let i = 0; i < 3; i++) { const o = await settle(q, i, B); if (o) items.push(o); } q.views = []; q.done = 1; } };
   const count = async () => { const top = mk(VW * .3, VW * .05), w = top.getContext('2d'); w.drawImage(v, VW * .35, VW * .203, VW * .3, VW * .05, 0, 0, top.width, top.height); const m = (await (await engine()).num(crop(top, 0, 0, top.width, top.height, (r, g, b) => .3 * r + .59 * g + .11 * b < 160 ? 0 : 255, 70))).match(/(\d{1,5})\s*\/\s*(\d{3,5})/); if (m && +m[1] <= +m[2]) totals.set(+m[1], (totals.get(+m[1]) || 0) + 1); };
   try {
     while (t < end - .01 && !stopped()) {
-      await seek(t); x.drawImage(v, 0, 0, LW, H); const was = R.t, r = R.feed(x.getImageData(0, 0, LW, H), t, grab);
-      if (r === 'finer' && was !== null) { t = was + Math.max((t - was) / 2, .017); continue; }
-      if (r === 'none') { if (!R.seq.length && ++none > 40 && t > 20) break; t += .4; continue; }
+      await seek(t); x.drawImage(v, 0, 0, LW, H); const was = R.t, im = x.getImageData(0, 0, LW, H); let r = R.feed(im, t, grab);
+      if (r === 'finer' && was !== null) { const lo = Math.max(was, blank); if (blank > was && t - blank < .05) { R.t = t; r = R.feed(im, t, grab); } /* the list was off the screen just before, so there's no moment in between to look at */ else { t = lo + Math.max((t - lo) / 2, .017); continue; } }
+      if (r === 'none') { blank = t; if (!R.seq.length && ++none > 40 && t > 20) break; t += .4; continue; }
       if (tries < 15 && (totals.size < 1 || (R.seq.length > 30 && [...totals.values()].reduce((a, b) => a + b, 0) < 3)) && ++tries) await count().catch(() => { });
       await finish(Math.max(read, Math.min(R.seq.length - 7, R.seq.length))); step = Math.min(.7, Math.max(.1, was === null ? .2 : (t - was) * .7 / Math.max(.12, R.moved || 0))); onprogress?.({ p: t / end, n: R.seq.length * 3, last: items.slice(-8), t, total: [...totals].sort((a, b) => b[1] - a[1])[0]?.[0] }); t += step;
     }

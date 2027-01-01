@@ -49,12 +49,12 @@ function table(b, cap, max) {
   const k = `${b.atk},${b.def},${b.hp},${cap},${max}`;
   let t = tables.get(k);
   if (t) return t;
-  const prod = new Float64Array(4096), top = idx(max), D = [], H = []; let best = 0; for (let i = 0; i < 16; i++) { D.push(Math.sqrt(b.def + i)); H.push(Math.sqrt(b.hp + i)); }
+  const prod = new Float64Array(4096), at = new Uint8Array(4096), top = idx(max), D = [], H = []; let best = 0; for (let i = 0; i < 16; i++) { D.push(Math.sqrt(b.def + i)); H.push(Math.sqrt(b.hp + i)); }
   for (let a = 0; a < 16; a++) for (let d = 0; d < 16; d++) {
     let i = top; const g = (b.atk + a) * D[d]; // more HP never means a higher level, so the search only ever walks down
-    for (let s = 0; s < 16; s++) { if (cap < 10000) { const f = g * H[s] / 10; while (i > 0 && Math.floor(f * CPM[i] * CPM[i]) > cap) i--; } const m = CPM[i], v = (b.atk + a) * m * (b.def + d) * m * Math.max(10, Math.floor((b.hp + s) * m)); prod[a * 256 + d * 16 + s] = v; if (v > best) best = v; }
+    for (let s = 0; s < 16; s++) { if (cap < 10000) { const f = g * H[s] / 10; while (i > 0 && Math.floor(f * CPM[i] * CPM[i]) > cap) i--; } const m = CPM[i], v = (b.atk + a) * m * (b.def + d) * m * Math.max(10, Math.floor((b.hp + s) * m)); prod[a * 256 + d * 16 + s] = v; at[a * 256 + d * 16 + s] = i; if (v > best) best = v; }
   }
-  t = { prod, best };
+  t = { prod, best, at };
   if (tables.size > 900) tables.clear(); // about 30 MB
   tables.set(k, t);
   return t;
@@ -69,6 +69,10 @@ export function ivRank(b, iv, cap, max = 50) {
   let n = 1; for (let i = 0; i < 4096; i++) if (prod[i] > v) n++;
   const r = { rank: n, pct: v / best * 100, level, cp: cpAt(b, iv, level) }; if (known.size > 8e4) known.clear(); known.set(k, r); return { ...r };
 }
+/* For every spread at once: how close it comes to the best one, in percent, and the level it stops at (as an index into CPM). */
+export function allPcts(b, cap, max = 50) { const t = table(b, cap, max); return { pct: t.pct ||= Float32Array.from(t.prod, v => v / t.best * 100), at: t.at }; }
+/* Every spread a species can have at this CP, with the lowest level that fits. */
+export function spreads(b, cp) { const i = [], l = [], D = [], H = []; for (let k = 0; k < 16; k++) { D.push(Math.sqrt(b.def + k)); H.push(Math.sqrt(b.hp + k)); } const at = (f, k) => Math.max(10, Math.floor(f * CPM[k] * CPM[k])); for (let a = 0; a < 16; a++) for (let d = 0; d < 16; d++) for (let s = 0; s < 16; s++) { const f = (b.atk + a) * D[d] * H[s] / 10; let lo = 0, hi = 100; while (lo < hi) { const m = (lo + hi) >> 1; if (at(f, m) >= cp) hi = m; else lo = m + 1; } if (at(f, lo) === cp) { i.push(a * 256 + d * 16 + s); l.push(lo); } } return { i: Uint16Array.from(i), l: Uint8Array.from(l) }; }
 /* The rank of every one of the 4,096 spreads at once; i is attack × 256 + defense × 16 + HP. */
 export function allRanks(b, cap, max = 50) { const { prod } = table(b, cap, max), o = Array.from({ length: 4096 }, (_, i) => i).sort((x, y) => prod[y] - prod[x]), r = new Uint16Array(4096); for (let k = 0, n = 1; k < 4096; k++) { if (k && prod[o[k]] < prod[o[k - 1]]) n = k + 1; r[o[k]] = n; } return r; }
 /* The same rank the way Poké Genie shows it: the share of all 4,096 IV spreads that aren't better. Rank 226 is 94.5%. */

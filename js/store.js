@@ -21,12 +21,15 @@ export const store = {
   backup() { return JSON.stringify({ app: 'DexMaster', v: 5, at: new Date().toISOString(), box: this.box, teams: this.teams, log: this.log, rating: this.rating, card: this.card, mem: this.mem, candy: this.candy, party: this.party, list: this.list, settings: this.settings }); },
   restore(t) {
     const d = JSON.parse(t); if (d.app !== 'DexMaster' || !Array.isArray(d.box)) throw new Error('This is not a DexMaster backup.');
-    for (const k of ['box', 'teams', 'log', 'rating']) this[k] = Array.isArray(d[k]) ? d[k] : []; if (d.card?.img?.startsWith('data:image/') && /^#[0-9a-f]{6}$/i.test(d.card.accent)) this.card = d.card;
+    for (const k of ['box', 'teams', 'log', 'rating']) this[k] = Array.isArray(d[k]) ? d[k] : []; if (d.card?.img?.startsWith('data:image/') && /^#[0-9a-f]{6}$/i.test(d.card.accent)) this.card = d.card; unweigh(this.box);
     if (d.candy && typeof d.candy === 'object') this.candy = Object.fromEntries(Object.entries(d.candy).filter(([k, v]) => /^\d+$/.test(k) && v && typeof v === 'object').map(([k, v]) => [k, Object.fromEntries(['c', 'x', 'm', 'at'].filter(q => v[q] !== undefined).map(q => [q, +v[q] || 0]))])); DB.candy = this.candy; if (d.list && Array.isArray(d.list.m) && Array.isArray(d.list.spans)) this.list = { at: String(d.list.at || '').slice(0, 10), total: +d.list.total || null, n: +d.list.n || 0, sorted: !!d.list.sorted, spans: d.list.spans.map(s => [+s[0], +s[1]]), m: d.list.m.filter(t => typeof t === 'string' && !/[<>"&]/.test(t)).slice(0, 20000) }; if (Array.isArray(d.party)) this.party = d.party.filter(t => typeof t?.boss === 'string' && Array.isArray(t.m)); if (Array.isArray(d.mem)) this.mem = d.mem.filter(m => typeof m?.t === 'string').slice(0, 40).map((m, i) => ({ id: 'r' + i + Date.now().toString(36), t: m.t.replace(/[\[\]<>\n\r]+/g, ' ').slice(0, 160), at: +m.at || Date.now(), ...(m.me ? { me: 1 } : {}), ...(/^[a-z]{2,12}$/.test(m.k) ? { k: m.k } : {}) }));
     const s = { ...d.settings }; if (!s.themeV) delete s.theme; Object.assign(this.settings, s);
     this.save('box', 'teams', 'log', 'rating', 'card', 'mem', 'candy', 'party', 'list', 'settings'); return d;
   }
 };
+/* Up to 6.4 a weight that lost its decimal point was kept as a whole number, and the wrong weight made one Pokémon look like two. */
+export function unweigh(box) { let n = 0; for (const e of box) if (Number.isInteger(e.kg)) { delete e.kg; n++; } return n; }
+if (unweigh(store.box)) store.save('box');
 /* Light became the default in 5.1. Earlier versions saved “dark” without anyone choosing it. */
 if (!store.settings.themeV) { store.settings.theme = 'light'; store.settings.themeV = 1; store.save('settings'); }
 /* Notes pasted with their gaps still empty (“My main goal: ___”) only confuse the coach. */

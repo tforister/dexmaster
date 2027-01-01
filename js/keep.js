@@ -64,7 +64,7 @@ export const shinyOf = e => !!e.sy || (e.tg || []).some(t => /^shiny$/i.test(t))
 const SAME = .02, CLEAR = .6; // IV quality is a percentage of the best possible; under .02 is a tie, .6 is worth upgrading for
 /* All at once, or in small steps so the screen never freezes (evalSoon in js/views/box.js). Same code, same answer. */
 export function evaluate(...a) { const g = steps(...a); let r; do r = g.next(); while (!r.done); return r.value; }
-export function* steps(whole, { maxLv = 50, protect = true, keepOnly = true, apart = true, tags = [] } = {}) {
+export function* steps(whole, { maxLv = 50, protect = true, keepOnly = true, apart = true, shiny = true, tags = [] } = {}) {
   const box = whole.filter(e => !isMax(e));
   const res = new Map(), slots = new Map(), copies = {}, tagOf = n => tags.find(t => t.n.toLowerCase() === n.toLowerCase()), guard = new Set(tags.filter(t => t.keep).map(t => t.n.toLowerCase())), set = e => (e.sh === 1 ? 'Shadow' : '') + (shinyOf(e) ? 'Shiny' : ''), kind = e => e.id + (apart ? set(e) : e.sh === 1 ? '*' : ''); onDuty.clear();
   for (const e of box) copies[kind(e)] = (copies[kind(e)] || 0) + 1; const unmarked = box.some(e => e.fav && !e.lb) && !box.some(e => e.lb);
@@ -111,7 +111,7 @@ export function* steps(whole, { maxLv = 50, protect = true, keepOnly = true, apa
       const w = want.has(j) ? 3 : j.tier === 2 ? 2 : j.tier === 1 ? 1.2 : j.tier === 0 ? .8 : .5, own = mk?.cp === u.cp && mk.sid === u.sid; return Math.max(.01, (want.has(j) ? 300 + j.v / 10 : j.v) + w * ((u.pct - 90) * (u.cp === 10000 ? .8 : 1) + (u.built ? 2.5 : 0) + (own ? .5 : 0) + (miss && !miss.length ? 1 : 0) - (hard ? 1.5 : 0) - (u.path.length ? .15 : 0))); };
     const at = G.map(e => new Map(all.get(e.u).map(u => [u.job, u]))), got = share(R.map(j => G.map((e, k) => fit(e, at[k].get(j)))), G.length), holder = new Map(), kept = new Map(), extra = new Map();
     R.forEach((j, i) => { if (got[i] >= 0) { const e = G[got[i]], u = at[got[i]].get(j); holder.set(j, { e, u }); kept.set(e.u, u); if (!shinyOf(e)) main.set(j, { e, u }); } });
-    for (const j of R) { const h = holder.get(j), s = G.map((e, k) => ({ e, u: at[k].get(j) })).filter(x => x.u?.can).sort((a, b) => (b.e === h?.e) - (a.e === h?.e) || b.u.pct - a.u.pct); slots.set(j.sid + '|' + j.cp + (j.second ? '|' + setKey(j.mv) : ''), s); }
+    for (const j of R) { const h = holder.get(j), s = G.map((e, k) => ({ e, u: at[k].get(j) })).filter(x => x.u?.can).sort((a, b) => (b.e === h?.e) - (a.e === h?.e) || b.u.pct - a.u.pct); slots.set((apart && shinyOf(G[0]) ? 'shiny ' : '') + j.sid + '|' + j.cp + (j.second ? '|' + setKey(j.mv) : ''), s); }
     for (const [u0, u] of kept) if (!(apart && shinyOf(G[0]) && main.has(u.job)) && u.job.tier > 0 || want.has(u.job)) onDuty.set(u0, { cp: u.cp, sid: u.sid, where: u.where, built: u.built });
     /* Second round, for those without a real job: the best of the rest for the rarely used ones, and one upgrade for each
        finished copy that has clearly worse IVs. Shared out the same way, so nobody is counted twice. */
@@ -167,7 +167,7 @@ export function* steps(whole, { maxLv = 50, protect = true, keepOnly = true, apa
       if (!v) {
         const shinyOff = tagOf('Shiny')?.keep === 0;
         if (sum === 45) { v = 'keep'; why = `Perfect 15/15/15. ${covers.some(c => c.ok && c.by && c.by.e !== e) ? 'Another of yours does its job better, so it only stays for its IVs.' : 'No league or raid needs it right now, so there’s nothing to finish.'}`; } else if (sum === 0) { v = 'keep'; why = 'A rare 0/0/0.'; } else if (e.keep) { v = 'keep'; why = 'You marked this as a keeper.'; } else if (tag) { v = 'keep'; why = gymTag(tag) && gymRank(e.id) ? `Your Gym defender, as you tagged it. For bulk it’s #${gymRank(e.id)}: ${gymWord(gymRank(e.id))}${gymNote(e.id) ? `, though ${gymNote(e.id)}` : ''}.` : `You tagged it ${tag}.`; } else if (e.bb) { v = 'keep'; why = 'Your Best Buddy.'; } else if (star1) { v = 'keep'; why = `The best ${e.sh === 1 ? 'Shadow ' : ''}${mine1 ? 'shiny ' : ''}${name(e.id)} in your collection.`; } else if (e.sy && !shinyOff && !apart) { v = 'keep'; why = 'Shiny.'; }
-        else if (protect && e.co) { v = 'keep'; why = `It wears a costume (${coName(e.co)}).${stuck(e) ? ' This one can’t evolve.' : ''} You may not get another.`; } else if (protect && e.bg) { v = 'keep'; why = e.bg === 2 ? 'It has a location background. You can’t get that one again.' : 'It has a special background. You may not get another.'; }
+        else if ((protect || shiny) && e.co) { v = 'keep'; why = `It wears a costume (${coName(e.co)}).${stuck(e) ? ' This one can’t evolve.' : ''} You may not get another.`; } else if ((protect || shiny) && e.bg) { v = 'keep'; why = e.bg === 2 ? 'It has a location background. You can’t get that one again.' : 'It has a special background. You may not get another.'; }
         else if ((protect && (e.lk || special)) || (keepOnly && only)) { v = 'keep'; why = e.lk ? 'Lucky.' : special ? 'Legendary, Mythical or Ultra Beast.' : `The only ${name(e.id)}${e.sh === 1 ? ' (Shadow)' : ''} in your box.`; }
         if (v && mkd) say.push(mkd);
       }
@@ -178,6 +178,7 @@ export function* steps(whole, { maxLv = 50, protect = true, keepOnly = true, apa
         const doubt = [], self = gaps.find(c => c.self), near = gaps.find(c => c.by), gem = (e.mv || []).filter(Boolean).find(m => isElite(e.id, m) && (mine.some(x => x.job.mv.includes(m)) || stars.has(e.id))), star = line(e.id).map(l => stars.get(e.sh === 1 && DB.sp.has(l.id + '_shadow') ? l.id + '_shadow' : l.id)).find(Boolean), elite = !e.mv?.some(Boolean) && [...new Set(mine.filter(x => !x.path.length && !x.mega && x.job.tier >= 0).flatMap(x => x.job.mv.filter(m => isElite(e.id, m))))];
         if (self) doubt.push(`It’s your best for ${self.u.where}${self.u.path.length || self.u.mega ? ` as ${name(self.u.sid)}` : ''}, but that’s rarely used there${self.u.metaRank ? ` (#${n0(self.u.metaRank)})` : ''}.`);
         if (near) doubt.push(`Its IVs are slightly better than your CP ${near.by.e.cp} ${called(near.by.e)} for ${near.u.where} (rank ${n0(near.u.rank)} against ${n0(near.by.u.rank)}), which is the one you’ve ${near.by.u.built ? 'built' : 'got lined up'}.`);
+        if (special) doubt.push(swap(e) ? `You have better ones, so it’s a spare to trade, not to transfer. A ${kindOf(p)} is worth a lot to someone else, and it can turn Lucky in the trade.` : `You have better ones, but ${e.sh === 1 ? 'a Shadow' : 'this one'} can’t be traded, and a ${kindOf(p)} is hard to get again.`);
         if (rareOne) doubt.push(`It’s ${rareOne === 'shiny' || rareOne === 'lucky' || / /.test(rareOne) ? rareOne : 'tagged ' + rareOne}, so you may not get another${mine1 ? `. Your best shiny ${name(e.id)} is CP ${prize.get(e.id + set(e)).cp}` : ''}.`);
         if (gem) doubt.push(`It knows ${mvName(gem)}, which takes an Elite TM to get back.`); else if (elite?.length) doubt.push(`Its attacks haven’t been scanned. Keep it if it knows ${elite.map(mvName).join(' or ')}.`);
         const sn = soon.get(e.u); if (sn) doubt.push(`${name(sn.id)} isn’t in the rankings yet, and this is your best base for it in ${lgName(sn.cp)}.`);
@@ -188,10 +189,12 @@ export function* steps(whole, { maxLv = 50, protect = true, keepOnly = true, apa
       }
       if (!real && !sq && (v === 'keep' || v === 'look') && e.cp >= 1500 && gymRank(e.id) <= 45 && gymRank(e.id) && !(e.tg || []).some(gymTag)) say.push(`It would do well in Gyms: #${gymRank(e.id)} for bulk, ${gymWord(gymRank(e.id))}.`);
       const best = mine.filter(x => !x.over && x.job.tier >= 0).sort((a, b) => b.job.v - a.job.v), f = mine.find(x => x.built && fin.get(e.u).has(x.cp) && x.cp < 10000 && (x.job.tier > 0 || want.has(x.job)));
-      res.set(e.u, { v, why: [why, ...say].join(' '), look: v === 'look', job, raid: sq || null, atk, raidReady, lead, best, us: US.get(e.u), mark: mk || null, covers, mine, fin: f ? { where: f.where, mv: f.job.mv, cp: f.cp } : null });
+      res.set(e.u, { v, why: [why, ...say].join(' '), look: v === 'look', job, raid: sq || null, atk, raidReady, lead, best, us: US.get(e.u), mark: mk || null, swap: v === 'look' && special && swap(e), covers, mine, fin: f ? { where: f.where, mv: f.job.mv, cp: f.cp } : null });
     }
   }
 }
+/* Who may be traded: no Shadows, and no Mythicals apart from Meltan and Melmetal. */
+const kindOf = p => p.tags.includes('mythical') ? 'Mythical' : p.tags.includes('ultrabeast') ? 'Ultra Beast' : 'Legendary'; export const swap = e => e.sh !== 1 && (!sp(e.id).tags?.includes('mythical') || /^mel(tan|metal)/.test(e.id));
 /* No job at all: say how close it gets. */
 const SIZE = new WeakMap(), howMany = cp => { const o = DB.ranks[cp]; if (!SIZE.has(o)) SIZE.set(o, Object.keys(o).length); return SIZE.get(o); };
 function nowhere(e, mine) {

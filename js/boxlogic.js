@@ -135,16 +135,25 @@ export const oneStr = e => `${sp(e.id).dex}&cp${e.cp}&hp${e.hp}`;
 const str = l => { const u = f => [...new Set(l.map(f))].join(','); return `${u(e => sp(e.id).dex)}&${u(e => 'cp' + e.cp)}&${u(e => 'hp' + e.hp)}`; };
 /* "1,2&cp10,cp20" matches any mix of those numbers, so a big string can also catch a Pokémon you want to
    keep. This splits the list so that no batch matches anything else in the box. */
-export function safeBatches(list, box, max = 30) {
-  const pick = new Set(list.map(e => e.u)), others = box.filter(e => !pick.has(e.u)), out = [];
+export const storage = { rest: () => [] }; // who's in the storage list but not in the box. js/storage.js fills this in
+export function safeBatches(list, box, max = 30, more = storage.rest()) { // more: their HP isn't known, so any HP could be theirs
+  const pick = new Set(list.map(e => e.u)), others = [...box.filter(e => !pick.has(e.u)), ...more.filter(o => o.id && o.cp)], out = [];
   const by = new Map(); for (const o of others) { const d = sp(o.id).dex; if (!by.has(d)) by.set(d, []); by.get(d).push(o); } // only the same species can be found by mistake
   const mk = () => ({ l: [], d: new Set(), c: new Set(), h: new Set() }), none = mk(), twins = [];
-  const clash = (g, e) => { const dx = sp(e.id).dex, c = v => v === e.cp || g.c.has(v), h = v => v === e.hp || g.h.has(v), any = d => by.get(d)?.some(o => c(o.cp) && h(o.hp)); if (any(dx)) return true; for (const d of g.d) if (d !== dx && any(d)) return true; return false; };
+  const clash = (g, e) => { const dx = sp(e.id).dex, c = v => v === e.cp || g.c.has(v), h = v => v === e.hp || g.h.has(v), any = d => by.get(d)?.some(o => c(o.cp) && (!o.hp || h(o.hp))); if (any(dx)) return true; for (const d of g.d) if (d !== dx && any(d)) return true; return false; };
   for (const e of list) {
     if (clash(none, e)) { twins.push(e); continue; }
     let g = out.find(g => g.l.length < max && !clash(g, e)); if (!g) out.push(g = mk()); g.l.push(e); g.d.add(sp(e.id).dex); g.c.add(e.cp); g.h.add(e.hp);
   }
   return { batches: out.map(({ l }) => ({ n: l.length, s: str(l) })), twins };
+}
+/* The same for Pokémon only seen in the list: species and CP are all there is, so nobody who stays may share a pair of them.
+   others: everyone who stays, { id, cp }, null where it couldn't be read. */
+export function listBatches(list, others, max = 50) {
+  const by = new Map(), blind = new Set(), at = d => by.get(d) || by.set(d, new Set()).get(d), out = [], twins = []; for (const o of others) { const d = sp(o.id)?.dex; if (d && o.cp) at(d).add(o.cp); else if (o.cp) blind.add(o.cp); } const no = new Set();
+  const hit = (d, c) => blind.has(c) || (by.get(d) || no).has(c), clash = (g, dx, cp) => { if (hit(dx, cp)) return true; for (const c of g.c) if (hit(dx, c)) return true; for (const d of g.d) if (hit(d, cp)) return true; return false; };
+  for (const o of list) { const dx = sp(o.id).dex; if (hit(dx, o.cp)) { twins.push(o); continue; } let g = out.find(g => g.l.length < max && !clash(g, dx, o.cp)); if (!g) out.push(g = { l: [], d: new Set(), c: new Set() }); g.l.push(o); g.d.add(dx); g.c.add(o.cp); }
+  return { batches: out.map(g => ({ n: g.l.length, l: g.l, s: `${[...g.d].join(',')}&${[...g.c].map(c => 'cp' + c).join(',')}` })), twins };
 }
 /* ---------- matching a scan to the box ---------- */
 const within = (a, b) => { a = String(a); b = String(b); let i = 0; for (const c of b) if (c === a[i]) i++; return i === a.length; };
@@ -158,7 +167,7 @@ export function matchScan(f, box, taken = new Set()) {
   if (f.kg) { const l = box.filter(e => e.kg === f.kg && (f.iv ? e.id === f.id && e.iv.join() === all : (e.id === f.id || names.has(e.id)) && e.hp === f.hp)); if (l.length === 1) return { e: l[0], same: !!f.iv && same(l[0]) };
     /* The name wasn't readable: the same weight to the gram, the same HP and attacks it can have still mean just one. */
     if (!f.iv && !names.size && f.hp && f.mv?.filter(Boolean).length > 1) { const m = box.filter(e => e.kg === f.kg && e.hp === f.hp && sh(e) && !(f.mx && e.mx != null && e.mx !== f.mx) && (!f.cp || cpFits(f.cp, e.cp)) && canHave(e.id, f.mv)); if (m.length === 1) return { e: m[0], same: false }; } }
-  const free = box.filter(e => !taken.has(e.u) && !(f.mx && e.mx != null && e.mx !== f.mx) /* a Dynamax one is never its normal twin */ && !(f.kg && e.kg && e.id === f.id && !kgLike(f.kg, e.kg))), when = l => { const same = f.cd ? l.filter(e => e.cd === f.cd) : []; return same.length ? same : l.filter(e => !f.cd || !e.cd); };
+  const free = box.filter(e => !taken.has(e.u) && !(e.lk && !f.lk && f.hp) /* every page of a Lucky one says so */ && !(f.mx && e.mx != null && e.mx !== f.mx) /* a Dynamax one is never its normal twin */ && !(f.kg && e.kg && e.id === f.id && !kgLike(f.kg, e.kg))), when = l => { const same = f.cd ? l.filter(e => e.cd === f.cd) : []; return same.length ? same : l.filter(e => !f.cd || !e.cd); };
   if (f.iv) {
     if (!f.id) return {}; const l = free.filter(e => e.iv.join() === all && sh(e) && (e.id === f.id ? !f.cp || f.cp >= e.cp : line(e.id).some(x => x.id === f.id))), c = when(l).sort((a, b) => (b.cp === f.cp) - (a.cp === f.cp) || (b.id === f.id) - (a.id === f.id) || b.cp - a.cp)[0];
     if (c) return { e: c, same: same(c) }; const by = free.filter(e => e.ni && e.id === f.id && e.cp === f.cp && sh(e)); if (by.length === 1) return { e: by[0], same: false }; // its IVs only came from its name, so the appraisal knows better

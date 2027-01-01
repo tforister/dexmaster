@@ -1,6 +1,12 @@
 // What's new, shown once after an update. Newest first. go: the screen that has it.
-export const VERSION = '6.4';
+export const VERSION = '6.5';
 export const NEWS = [
+  { v: '6.5', items: [
+    ['What’s next, to the end', 'After you read your list, the app says who still needs an appraisal, one search of 100 at a time, and settles the rest by itself: who stays, who’s spare, who’s better traded.', '#add-list', 'Add, Whole list'],
+    ['Let the game sort for you', 'Scroll through three quick searches once, about 4 minutes, and roughly a quarter of the appraisals fall away.', '#add-list', 'Add, Whole list'],
+    ['Which form is it?', 'Your list now answers most of those questions. For the rest you see a picture of each form, and “Ask Dex” looks at the page for you.', '#add-scan', 'Add, Scan'],
+    ['Safer clean-up', 'Spare Legendaries go under “Better traded”, costumes and backgrounds always stay, and no search can catch someone you haven’t scanned, a perfect one or a rare attack.', '#box-clean', 'Box, Clean up']
+  ] },
   { v: '6.4', items: [
     ['Scan your whole list', 'Scroll through your storage once. The app reads everyone’s CP, shiny, Shadow, Lucky and costume, and tells you who’s new, who changed and who’s gone.', '#add-list', 'Add, Whole list'],
     ['IVs without an appraisal', 'If Poké Genie named a Pokémon, the name and its CP often prove the IVs. Those go into your box in one tap.', '#add-list', 'Add, Whole list'],
