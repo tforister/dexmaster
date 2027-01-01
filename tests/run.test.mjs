@@ -2,7 +2,7 @@ import test from 'node:test'; import assert from 'node:assert/strict'; import fs
 import * as S from '../js/scan.js'; import * as GS from '../js/gesture.js'; import * as CP from '../js/cp.js';
 import { loadEngine } from '../scripts/engine-node.mjs'; import * as D from '../js/db.js'; import * as B from '../js/boxlogic.js'; import * as C from '../js/calc.js'; import * as T from '../js/team.js'; import { audit, randomBox } from './audit.mjs';
 const root = new URL('..', import.meta.url), J = f => JSON.parse(fs.readFileSync(new URL('data/' + f, root)));
-D.index(J('core.json')); D.DB.ranks = J('ranks.json'); D.DB.uses = J('uses.json'); const season = J('season.json'); season.formats.forEach(f => D.DB.formats.set(f.id, f)); D.DB.season = season;
+D.index(J('core.json')); D.DB.ranks = J('ranks.json'); D.DB.uses = J('uses.json'); D.DB.max = J('max.json'); const season = J('season.json'); season.formats.forEach(f => D.DB.formats.set(f.id, f)); D.DB.season = season;
 
 test('battle engine reproduces PvPoke’s published ratings', () => {
   const f = JSON.parse(fs.readFileSync(new URL('fixture.json', import.meta.url))), S = loadEngine(f); let same = 0, close = 0;
@@ -196,7 +196,7 @@ test('Poké Genie: league marks come along, with the form', () => {
 test('keep or transfer: tags, marks and only copies are safe, and a reason is always given', () => {
   const box = [mon('a', 'caterpie', [9, 1, 9], 9), mon('b', 'caterpie', [9, 2, 9], 8), mon('c', 'caterpie', [9, 3, 9], 7), mon('d', 'zubat', [3, 4, 5], 6)]; box[1].tg = ['Costume']; box[2].tg = ['Battle'];
   const tags = [{ n: 'Costume', keep: 1 }, { n: 'Battle', keep: 0 }], a = B.evaluate(box, { tags }).res, b = B.evaluate(box, { tags: [], keepOnly: false }).res; assert.equal(a.get('b').v, 'keep'); assert.match(a.get('b').why, /tagged/); assert.ok(a.get('a').v === 'move' || a.get('c').v === 'move'); assert.notEqual(a.get('d').v, 'move'); for (const r of [...a.values(), ...b.values()]) assert.ok(r.why.length > 5);
-  const g = Q.guardStr({ tags: [{ n: 'Maxed', keep: 1 }, { n: 'D&G', keep: 1 }, { n: '4*', keep: 1 }, { n: 'Battle', keep: 0 }] }); assert.equal(g, '&!shiny&!costume&!background&!favorite&!#Maxed');
+  const g = Q.guardStr({ tags: [{ n: 'Maxed', keep: 1 }, { n: 'D&G', keep: 1 }, { n: '4*', keep: 1 }, { n: 'Battle', keep: 0 }] }); assert.equal(g, '&!dynamax&!gigantamax&!shiny&!costume&!background&!favorite&!#Maxed');
 });
 test('raid team: six of your own, one Mega at most, with the attacks to change', async () => {
   const R = await import('../js/raid.js'), box = [mon('a', 'machamp', [15, 14, 13], 40), mon('b', 'lucario', [15, 14, 13], 40), mon('c', 'conkeldurr', [15, 14, 13], 35), mon('d', 'gengar', [15, 14, 13], 35), mon('e', 'garchomp', [15, 14, 13], 30), mon('f', 'caterpie', [1, 1, 1], 5), mon('g', 'blaziken', [15, 14, 13], 40), mon('h', 'swampert', [15, 15, 13], 40)]; box[0].mv = ['BULLET_PUNCH', 'HEAVY_SLAM', undefined]; box[2].mv = ['FORCE_PALM', 'DYNAMIC_PUNCH', undefined];
@@ -282,4 +282,39 @@ test('Ask from a Pokémon’s page: Dex gets that exact copy', async () => {
   assert.equal(Q.meant(q(box[0]), 'dragonite', box).u, 'a'); assert.equal(Q.meant(q(box[1]), 'dragonite', box, 'c').u, 'c'); assert.equal(Q.meant('is dragonite good', 'dragonite', box), null); assert.equal(Q.meant('my Dragonite, CP 12', 'dragonite', box), null);
   const p = await Q.preload(q(box[0]), ctx); assert.equal(p[0].tool, 'my_box'); const o = JSON.parse(p[0].out).the_one_they_mean; assert.equal(o.cp, box[0].cp); assert.equal(o.ivs_atk_def_hp, '1/15/14'); assert.ok(p.some(x => x.tool === 'pokemon'));
   const f = await Q.facts(q(box[0]), box, ev, null, { maxLv: 50 }); assert.match(f[0].t, /^Your Dragonite, CP/); assert.ok(f[0].lead); assert.ok(!(await Q.facts('is dragonite good', box, ev, null, { maxLv: 50 })).some(c => /^Your Dragonite, CP/.test(c.t)));
+});
+
+const MX = await import('../js/max.js'), GY = await import('../js/gym.js');
+test('Max Battle numbers match what GO Hub publishes', () => {
+  const top = MX.strongest(); assert.equal(top.grass.id, 'rillaboom'); assert.equal(top.grass.k, 2); assert.equal(top.ghost.id, 'gengar'); assert.equal(top.steel.id, 'zacian_crowned_sword'); assert.equal(top.dragon.id, 'eternatus'); assert.equal(top.electric.id, 'toxtricity');
+  for (const [id, want] of [['blissey', 100], ['lugia', 81.4], ['registeel', 75.8], ['snorlax', 67.5], ['metagross', 58.7], ['lapras', 54.4]]) assert.ok(Math.abs(MX.tankScore(id) - want) < 1, `${id} ${MX.tankScore(id)}`);
+  const m = D.DB.max; assert.ok(m.dyna.length > 150 && Object.keys(m.giga).length > 30); assert.deepEqual(MX.levelCost('rillaboom', 0, 3), { mp: 800, candy: 0, xl: 40, dust: 0 }); for (const id of [...m.dyna, ...Object.keys(m.giga), ...Object.keys(m.own)]) assert.ok(D.sp(id), id);
+});
+test('what counts as a Max Pokémon', () => {
+  const k = (id, x) => MX.maxOf({ id, ...x }); assert.equal(k('growlithe', {}), 0); assert.equal(k('growlithe', { tg: ['D&G'] }), 1); assert.equal(k('rillaboom', { tg: ['D&G'] }), 3); assert.equal(k('rillaboom', { tg: ['D&G'], mx: 2 }), 2); assert.equal(k('rillaboom', { tg: ['D&G'], mx: 0 }), 0);
+  assert.equal(k('zacian_crowned_sword', {}), 4); assert.equal(k('zacian_hero', { tg: ['D&G'] }), 0); assert.equal(k('gengar', { tg: ['Gigantamax'] }), 2); for (const t of ['Maxed', 'Max Mega', 'Gym', 'Gigantic', 'Dragon']) assert.equal(MX.maxTag(t), false, t); for (const t of ['D&G', 'd & g', 'Dynamax', 'G-Max', 'gmax', 'Max Battles']) assert.equal(MX.maxTag(t), true, t);
+});
+test('a Max Pokémon is judged for Max Battles, and a normal one never stands in for it', () => {
+  const box = [{ ...mon('g', 'rillaboom', [15, 15, 15], 50), mv: ['RAZOR_LEAF', 'ENERGY_BALL'], mx: 2, xm: [3, 0, 0] }, { ...mon('d', 'growlithe', [3, 4, 5], 12), mx: 1, mv: ['EMBER', 'BODY_SLAM'] }, mon('n', 'growlithe', [15, 15, 14], 40), { ...mon('h', 'ho_oh', [15, 14, 12], 40), mx: 1, mv: ['EXTRASENSORY', 'FIRE_BLAST'], xm: [2, 0, 0] }, { ...mon('t', 'rillaboom', [9, 9, 9], 20), tg: ['D&G'] }, { ...mon('z', 'zacian_crowned_sword', [15, 15, 15], 50), mv: ['METAL_CLAW', 'BEHEMOTH_BLADE', 'CLOSE_COMBAT'] }], { res } = B.evaluate(box), r = u => res.get(u);
+  assert.equal(r('g').v, 'ready'); assert.match(r('g').why, /best Grass attacker/); assert.match(r('g').why, /G-Max Drum Solo/); assert.notEqual(r('d').v, 'move'); assert.ok(r('d').max); assert.equal(r('n').max, undefined); assert.equal(r('h').v, 'build'); assert.match(r('h').why, /Incinerate/); assert.match(r('h').why, /level 3/); assert.match(r('t').why, /Dynamax or Gigantamax\?/); assert.match(r('z').why, /may also join Max Battles/);
+  const twins = [{ ...mon('a', 'machop', [15, 15, 14], 20), mx: 1 }, { ...mon('b', 'machop', [2, 3, 4], 5), mx: 1 }]; const q = B.evaluate(twins).res; assert.equal(q.get('b').v, 'look'); // never a transfer
+  const keep = D.DB.max; D.DB.max = null; assert.doesNotThrow(() => B.evaluate(box)); D.DB.max = keep;
+});
+test('Max Battle teams take only Pokémon that may go in', () => {
+  const box = [{ ...mon('g', 'rillaboom', [15, 15, 15], 50), mv: ['RAZOR_LEAF', 'ENERGY_BALL'], mx: 2 }, { ...mon('b', 'blissey', [5, 14, 15], 40), mv: ['POUND', 'HYPER_BEAM'], mx: 1 }, mon('n', 'zapdos', [15, 15, 15], 50), mon('z', 'zamazenta_crowned_shield', [15, 15, 15], 50), { ...mon('w', 'wooloo', [1, 1, 1], 5), mx: 1 }], l = MX.maxParty('inteleon', box);
+  assert.equal(l[0].e.u, 'g'); assert.equal(l[0].role, 'atk'); assert.deepEqual(l.slice(1).map(x => x.e.u).sort(), ['b', 'z']); assert.ok(![...l, ...l.spare].some(x => x.e.u === 'n'));
+  const M = MX.maxBosses([{ type: 'max-mondays', name: 'Dynamax Roggenrola during Max Monday', start: '2030-01-04T06:00:00', end: '2030-01-04T21:00:00' }, { type: 'max-battles', name: '[Makeup] Gigantamax Inteleon Max Battle Day', start: '2030-01-17T14:00:00', end: '2030-01-17T17:00:00' }]); assert.deepEqual(M.map(b => [b.id, b.kind]), [['roggenrola', 1], ['inteleon', 2]]);
+});
+test('a Dynamax scan isn’t matched to its normal twin', () => {
+  const box = [{ ...mon('n', 'growlithe', [15, 15, 15], 20), mx: 0 }, { ...mon('d', 'growlithe', [15, 15, 15], 20), mx: 1 }], f = { id: 'growlithe', iv: [15, 15, 15], cp: box[0].cp, hp: box[0].hp, mx: 1 }; assert.equal(B.matchScan(f, box).e.u, 'd'); assert.equal(B.matchScan(f, [box[0]]).e, undefined);
+});
+test('scanner: the Dynamax and Gigantamax badge, plain and behind the appraisal', () => {
+  const W = 540, H = 1173, hy = 531, cy = hy + W * .4775, cx = W * .3685, red = c => c.map((v, q) => v * .38 + [158, 18, 18][q] * .62);
+  const page = (fill, tint) => { const c = canvas(W, H), f = tint ? red : x => x; c.box(0, 0, W, H, f([255, 255, 255])); if (fill) { c.disc(cx, cy, W * .0465, f(fill)); c.disc(cx, cy, W * .0425, f([255, 255, 255])); c.disc(cx, cy, W * .036, f(fill)); } return c; };
+  for (const t of [false, true]) { assert.equal(S.maxBadge(page([188, 7, 114], t), hy, t), 1); assert.equal(S.maxBadge(page([132, 8, 81], t), hy, t), 2); assert.equal(S.maxBadge(page(null, t), hy, t), null); assert.equal(S.maxBadge(page([224, 100, 100], t), hy, t), null); }
+  const r = canvas(W, H); r.box(0, 0, W, H, [255, 255, 255]); r.box(W * .337, 700, W * .66, 732, [245, 45, 105]); assert.ok(Math.abs(S.findRibbon(r) - 716) < 3); assert.equal(S.findRibbon(page(null)), null);
+});
+test('Gyms: bulk decides, and the tag gives the reason', () => {
+  assert.equal(GY.gymRank('blissey'), 1); assert.equal(GY.gymRank('snorlax'), 3); assert.ok(GY.gymRank('garchomp') < 30); assert.equal(GY.gymRank('mewtwo'), null); assert.equal(GY.gymRank('melmetal'), null); assert.match(GY.gymNote('garchomp'), /Ice/); assert.equal(GY.gymNote('snorlax'), '');
+  const box = [{ ...mon('a', 'garchomp', [14, 14, 14], 43), tg: ['Gym'] }, mon('b', 'garchomp', [15, 15, 15], 50), ...Array.from({ length: 8 }, (_, i) => mon('c' + i, 'garchomp', [15, 15, 14], 45))], r = B.evaluate(box, { tags: [{ n: 'Gym', keep: 1 }] }).res.get('a'); assert.ok(r.v !== 'move' && r.v !== 'look'); const d = GY.defenders([...box, mon('s', 'snorlax', [0, 0, 0], 40), mon('m', 'mewtwo', [15, 15, 15], 40)]); assert.equal(d[0].u, 's'); assert.equal(d.filter(e => e.id === 'garchomp').length, 4); assert.ok(!d.some(e => e.id === 'mewtwo'));
 });

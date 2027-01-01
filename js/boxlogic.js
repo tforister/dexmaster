@@ -153,7 +153,7 @@ export function matchScan(f, box, taken = new Set()) {
   const sh = e => f.sh === undefined || (e.sh === 1) === (f.sh === 1), all = f.iv?.join(), names = new Set((f.cand || []).filter(c => c.name > .6).map(c => c.id)), same = e => e.id === f.id && e.cp === f.cp && e.hp === f.hp;
   /* Its weight never changes while it stays the same species, so the same weight is the same Pokémon. */
   if (f.kg) { const l = box.filter(e => e.kg === f.kg && (f.iv ? e.id === f.id && e.iv.join() === all : (e.id === f.id || names.has(e.id)) && e.hp === f.hp)); if (l.length === 1) return { e: l[0], same: !!f.iv && same(l[0]) }; }
-  const free = box.filter(e => !taken.has(e.u) && !(f.kg && e.kg && e.id === f.id && !kgLike(f.kg, e.kg))), when = l => { const same = f.cd ? l.filter(e => e.cd === f.cd) : []; return same.length ? same : l.filter(e => !f.cd || !e.cd); };
+  const free = box.filter(e => !taken.has(e.u) && !(f.mx && e.mx != null && e.mx !== f.mx) /* a Dynamax one is never its normal twin */ && !(f.kg && e.kg && e.id === f.id && !kgLike(f.kg, e.kg))), when = l => { const same = f.cd ? l.filter(e => e.cd === f.cd) : []; return same.length ? same : l.filter(e => !f.cd || !e.cd); };
   if (f.iv) {
     if (!f.id) return {}; const l = free.filter(e => e.iv.join() === all && sh(e) && (e.id === f.id ? !f.cp || f.cp >= e.cp : line(e.id).some(x => x.id === f.id))), c = when(l).sort((a, b) => (b.cp === f.cp) - (a.cp === f.cp) || (b.id === f.id) - (a.id === f.id) || b.cp - a.cp)[0];
     if (c) return { e: c, same: same(c) }; const like = l.find(same); return like ? { like } : {};

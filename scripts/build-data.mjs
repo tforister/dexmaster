@@ -1,11 +1,12 @@
-// Nightly data build. Pulls PvPoke (MIT), LeekDuck via ScrapedDuck (credited, free use) and PokeMiners game
-// data, checks them, and writes the compact files the app reads from /data.
+// Nightly data build. Pulls PvPoke (MIT), LeekDuck via ScrapedDuck (credited, free use) and the game's data file
+// (alexelgt's copy or PokeMiners', whichever holds more), checks them, and writes the compact files the app reads from /data.
 //   node scripts/build-data.mjs            fetch from the web
 //   node scripts/build-data.mjs --local D  read pvpoke/src/data, sd/ and gm.json from folder D
 import fs from 'node:fs'; import path from 'node:path'; import crypto from 'node:crypto'; import { fileURLToPath } from 'node:url';
 import { loadEngine } from './engine-node.mjs';
 import { generate, scoreTeam, assignRoles, legalTeam, eligible, baseId, isMega } from '../js/team.js';
 import { buildGuide } from './build-guide.mjs';
+import { buildMax } from './build-max.mjs';
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), OUT = path.join(ROOT, 'data');
 const li = process.argv.indexOf('--local'), LOCAL = li > 0 ? process.argv[li + 1] : null, FORCE = process.argv.includes('--force');
 const ENGINE_REV = 'e5'; // bump when scoring or matrix logic changes, to force a rebuild
@@ -13,8 +14,8 @@ const RAW = 'https://raw.githubusercontent.com/';
 async function get(rel, optional) {
   const [src, ...rest] = rel.split(':'), f = rest.join(':');
   try {
-    if (LOCAL) return fs.readFileSync(path.join(LOCAL, { pvpoke: 'pvpoke/src/data', duck: 'sd', gm: '.' }[src], f), 'utf8');
-    const url = { pvpoke: RAW + 'pvpoke/pvpoke/master/src/data/', duck: RAW + 'bigfoott/ScrapedDuck/data/', gm: RAW + 'PokeMiners/game_masters/master/latest/' }[src] + (src === 'gm' ? 'latest.json' : f);
+    if (LOCAL) return fs.readFileSync(path.join(LOCAL, { pvpoke: 'pvpoke/src/data', duck: 'sd', gm: '.', gm2: '.' }[src], f), 'utf8');
+    const url = { pvpoke: RAW + 'pvpoke/pvpoke/master/src/data/', duck: RAW + 'bigfoott/ScrapedDuck/data/', gm: RAW + 'PokeMiners/game_masters/master/latest/latest.json', gm2: RAW + 'alexelgt/game_masters/master/GAME_MASTER.json' }[src] + (src[0] === 'g' ? '' : f);
     for (let t = 0; ; t++) {
       const r = await fetch(url);
       if (r.ok) return await r.text();
@@ -37,17 +38,20 @@ const prev = read('core.json');
 function idFrom(name, form) {
   const n = name.toLowerCase(); let f = (form || '').toLowerCase().replace(n + '_', '');
   f = { alola: 'alolan', galarian: 'galarian', hisuian: 'hisuian', paldea: 'paldean', normal: '', '': '' }[f] ?? f;
-  return [f ? `${n}_${f}` : n, n].find(x => P.has(x));
+  const reg = f.match(/^(alola|galarian|hisuian|paldea)(?=_|$)/)?.[1], full = { alola: 'alolan', galarian: 'galarian', hisuian: 'hisuian', paldea: 'paldean' }[reg]; // a costume on a regional form is still that regional form
+  return [f ? `${n}_${f}` : n, ...(reg ? [`${n}_${f.replace(reg, full)}`, `${n}_${full}`] : []), n].find(x => P.has(x));
 }
 let evo = prev?.evo || {}, pve = prev?.pve || {};
 try {
-  const raw = await J('gm:gm.json'); evo = {}; pve = {};
+  /* Two copies of the game file. Either can fall months behind, so the fuller one wins. */
+  const raw = (await Promise.all([J('gm2:gm.json', true).catch(() => null), LOCAL ? null : J('gm:gm.json', true).catch(() => null)])).filter(r => Array.isArray(r) && r.length > 9000).sort((a, b) => b.length - a.length)[0]; if (!raw) throw new Error('no game file'); evo = {}; pve = {};
+  try { write('max.json', buildMax(raw, { idFrom, P })); } catch (e) { console.warn('Keeping the previous Max Battle data:', e.message); }
   try { write('guide.json', buildGuide(raw, { idFrom, P, notes: JSON.parse(fs.readFileSync(path.join(OUT, 'guide-notes.json'), 'utf8')) })); } catch (e) { console.warn('Keeping the previous guide:', e.message); }
   const T = { ITEM_TROY_DISK_MOSSY: 'Mossy Lure', ITEM_TROY_DISK_GLACIAL: 'Glacial Lure', ITEM_TROY_DISK_MAGNETIC: 'Magnetic Lure', ITEM_TROY_DISK_RAINY: 'Rainy Lure', ITEM_TROY_DISK_SPARKLY: 'Golden Lure' };
   const nice = s => s.replace(/^ITEM_/, '').replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
   for (const { data: d } of raw) {
     const m = d.moveSettings;
-    if (m && typeof m.movementId === 'string') pve[m.movementId.replace(/_FAST$/, '')] = [m.power || 0, m.durationMs || 0, m.energyDelta || 0];
+    if (m && typeof m.movementId === 'string' && !/^(VN_BM|TEMP_EVOLUTION)_/.test(m.movementId)) pve[m.movementId.replace(/_FAST$/, '')] = [m.power || 0, m.durationMs || 0, m.energyDelta || 0];
     const s = d.pokemonSettings; if (!s?.evolutionBranch) continue;
     const from = idFrom(s.pokemonId, typeof s.form === 'string' ? s.form : ''); if (!from) continue;
     for (const b of s.evolutionBranch) {

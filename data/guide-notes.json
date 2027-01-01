@@ -47,5 +47,30 @@
       "Each Pokémon can be traded once, ever."
     ],
     "src": [["GO Hub: trading guide", "https://pokemongohub.net/post/guide/pokemon-go-trading-ultimate-go-hub-guide/"], ["Bulbapedia: trading", "https://bulbapedia.bulbagarden.net/wiki/Trade_(GO)"]]
+  },
+  "max": {
+    "rules": [
+      "Only Pokémon caught as Dynamax or Gigantamax can enter Max Battles, plus Crowned Sword Zacian, Crowned Shield Zamazenta and Eternatus. A normal one can never be made into a Max one.",
+      "The other way round is fine: a Max Pokémon works like a normal one in raids, Gyms and Trainer Battles, without its Max Moves.",
+      "You bring three. Up to 4 trainers fight a Dynamax boss. Gigantamax bosses are far harder, so plan on ten or more.",
+      "A Dynamax one’s Max Attack takes the type of its fast attack. A Gigantamax one always uses its own G-Max Move, which is stronger.",
+      "Max Attack power is 250, 300 and 350 at levels 1 to 3. G-Max Moves do 350, 400 and 450. Max Guard adds 20, 40 or 60 HP as a shield. Max Spirit heals 8%, 12% or 16%.",
+      "Levels cost Max Particles and Candy, and the last one XL Candy. They survive evolving and Fast TMs, but a trade resets them.",
+      "Tanks with a half-second fast attack fill the Max Meter quickest. Use only fast attacks for that, then switch to the attacker for the Max Moves.",
+      "A Max Pokémon can Mega Evolve, but while it is a Mega it can’t Dynamax. Evolving keeps Dynamax. Gigantamax Pikachu, Meowth and Eevee can’t evolve.",
+      "Trading a Gigantamax one is always a Special Trade. You can’t transfer your last Max Pokémon.",
+      "In the game’s search bar, dynamax and gigantamax find them."
+    ],
+    "src": [["Pokémon GO: Max Pokémon", "https://pokemongo.com/max-pokemon-battle"], ["Help Center: what are Max Pokémon", "https://niantic.helpshift.com/hc/faq/4795-what-are-dynamax-pokemon"], ["GO Hub: Max Battles guide", "https://pokemongohub.net/post/guide/pokemon-go-max-battles-guide-best-strategies-moves-and-top-pokemon-2026"]]
+  },
+  "gym": {
+    "rules": [
+      "Bulk (HP and Defense) makes a good defender, not CP. Blissey, Chansey and Snorlax lead by far.",
+      "A high CP loses motivation faster, so powering one up for Gyms alone is a waste.",
+      "You can have one Pokémon in each Gym and 20 Gyms at most. A Gym takes only one of each species, so a mix of species gets you in more often.",
+      "Coins stop at 50 a day, which is 8 hours and 20 minutes of defending in all.",
+      "Legendary and Mythical Pokémon can’t defend."
+    ],
+    "src": [["GO Hub: Gym defenders", "https://db.pokemongohub.net/best/gym-defenders"], ["Bulbapedia: Gyms", "https://bulbapedia.bulbagarden.net/wiki/Gym_(GO)"]]
   }
 }

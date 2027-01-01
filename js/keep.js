@@ -5,10 +5,14 @@
 // Anything short of that is “your call”, with the reason. proof() lists the evidence.
 // Shinies and Shadows are collections of their own: they're only ever compared with each other, the best of each species stays,
 // and one of them never makes a regular one spare.
+// Dynamax and Gigantamax Pokémon are a fourth collection, judged for Max Battles in max.js. They can do a normal one's work but not
+// the other way round, so neither side ever makes the other spare, and a Max one is never a transfer.
 import { DB, sp, name, mvName, isElite, fname, candyKey, megaBase } from './db.js';
 import { ivRank, leagueByCp, LEAGUES } from './calc.js';
 import { line, later, uses, onDuty } from './boxlogic.js';
 import { raidSquad, raidTop, raidFit } from './raid.js';
+import { isMax, canMax, maxOf, judgeMax, KIND } from './max.js';
+import { gymRank, gymTag, gymWord, gymNote } from './gym.js';
 
 const setKey = mv => mv[0] + '>' + mv.slice(1).filter(Boolean).sort().join('+'), OPEN = /^(all|mega|little)-/;
 export const MARKS = { L: 500, G: 1500, U: 2500, M: 10000 };
@@ -58,7 +62,8 @@ export function share(w, cols) {
 
 export const shinyOf = e => !!e.sy || (e.tg || []).some(t => /^shiny$/i.test(t));
 const SAME = .02, CLEAR = .6; // IV quality is a percentage of the best possible; under .02 is a tie, .6 is worth upgrading for
-export function evaluate(box, { maxLv = 50, protect = true, keepOnly = true, apart = true, tags = [] } = {}) {
+export function evaluate(whole, { maxLv = 50, protect = true, keepOnly = true, apart = true, tags = [] } = {}) {
+  const box = whole.filter(e => !isMax(e));
   const res = new Map(), slots = new Map(), copies = {}, tagOf = n => tags.find(t => t.n.toLowerCase() === n.toLowerCase()), guard = new Set(tags.filter(t => t.keep).map(t => t.n.toLowerCase())), set = e => (e.sh === 1 ? 'Shadow' : '') + (shinyOf(e) ? 'Shiny' : ''), kind = e => e.id + (apart ? set(e) : e.sh === 1 ? '*' : ''); onDuty.clear();
   for (const e of box) copies[kind(e)] = (copies[kind(e)] || 0) + 1; const unmarked = box.some(e => e.fav && !e.lb) && !box.some(e => e.lb);
   const kinds = apart ? [box.filter(e => e.sh !== 1), box.filter(e => e.sh === 1)] : [box], wide = new Map(kinds.flatMap(b => [...raidSquad(b, line, 12)])), six = new Map(kinds.flatMap(b => [...raidSquad(b, line, 6, true)])), squad = new Map([...six].map(([u, t]) => [u, t[0]])), stars = new Map(); for (const [t, l] of raidTop()) for (const id of l) stars.set(id, t);
@@ -67,6 +72,15 @@ export function evaluate(box, { maxLv = 50, protect = true, keepOnly = true, apa
   for (const G of [...fam.values()].sort((a, b) => shinyOf(a[0]) - shinyOf(b[0]))) family([...G].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)); // by species, so the IV tables can be reused and then dropped
   /* Never clear out a whole species: if every copy came out spare, the best one stays. */
   if (keepOnly) { const left = new Map(); for (const e of box) { const k = kind(e), g = left.get(k) || left.set(k, []).get(k); g.push(e); } for (const g of left.values()) if (g.length > 1 && g.every(e => res.get(e.u).v === 'move')) { const e = g.reduce((a, b) => good(b) > good(a) ? b : a), x = res.get(e.u); Object.assign(x, { v: 'keep', why: `The best ${called(e)} you own. Nothing needs it for battles, but you’d have none left.` }); } }
+  /* 4. the ones caught as Dynamax or Gigantamax, and the three that may join Max Battles as they are */
+  const party = whole.filter(canMax); if (party.length) for (const [u, m] of judgeMax(party, { guard, shiny: shinyOf })) {
+    const e = party.find(x => x.u === u); if (m.kind === 4) { const r = res.get(u); r.max = m; if (m.lead) r.why += ` It may also join Max Battles, where it’s your ${['', '', 'second-', 'third-'][m.lead.nth]}best ${m.lead.role === 'tank' ? 'tank' : `${T(m.lead.type)} attacker`}${m.todo.length ? `. Next there: ${m.todo.join(', then ')}` : ''}.`; continue; }
+    const mk = markOf(e), us = uses(e, maxLv), held = m.v === 'ready' && m.kind === 1 && m.lead.f; let { v, why } = m; if (mk) why += ` You marked it for ${markText(mk)}.`; else { const g = us.filter(x => !x.over && !x.path.length && x.metaRank && x.metaRank <= 60 && x.pct >= 94 && e.lv >= Math.min(x.level, 50) - 1).sort((a, b) => a.metaRank - b.metaRank)[0]; if (g) why += ` Outside Max Battles it’s a normal ${name(e.id)}, #${g.metaRank} in ${lgName(g.cp)}.`; }
+    onDuty.set(u, { cp: 0, sid: e.id, where: 'Max Battles', built: m.v === 'ready' }); // normal ones go first when a team needs this species
+    res.set(u, { v, why, look: v === 'look', job: null, raid: null, atk: null, raidReady: false, lead: null, best: [], us, mark: mk || null, covers: [], mine: null, fin: held ? { where: 'Max Battles', mv: e.mv || [], cp: 0 } : null, max: m });
+    /* A better copy for a league job may be a Max one. Say so, and leave the choice to the trainer. */
+    for (const o of box) { const r = res.get(o.u), w = r.lead; if (!w || r.v === 'move' || candyKey(o.id) !== candyKey(e.id) || !(w.job?.tier > 0) || w.mega) continue; const x = us.find(x => x.sid === w.sid && x.cp === w.cp && !x.over); if (x && x.pct >= w.pct + CLEAR && !r.maxTwin) { r.maxTwin = u; r.why += ` Your ${KIND[maxOf(e)]} CP ${n0(e.cp)} ${name(e.id)} has better IVs for this and can go too, but it’s kept for Max Battles.`; } }
+  }
   return { res, slots };
 
   function family(G) {
@@ -150,7 +164,7 @@ export function evaluate(box, { maxLv = 50, protect = true, keepOnly = true, apa
       const rareOne = shinyOf(e) ? 'shiny' : (e.tg || []).map(t => t.toLowerCase()).find(t => /^(shiny|costume|background|lucky)$/.test(t));
       if (!v) {
         const shinyOff = tagOf('Shiny')?.keep === 0;
-        if (sum === 45) { v = 'keep'; why = `Perfect 15/15/15. ${covers.length ? 'Another of yours does its job better, so it only stays for its IVs.' : 'No league or raid needs it right now, so there’s nothing to finish.'}`; } else if (sum === 0) { v = 'keep'; why = 'A rare 0/0/0.'; } else if (e.keep) { v = 'keep'; why = 'You marked this as a keeper.'; } else if (tag) { v = 'keep'; why = `You tagged it ${tag}.`; } else if (e.bb) { v = 'keep'; why = 'Your Best Buddy.'; } else if (star1) { v = 'keep'; why = `The best ${e.sh === 1 ? 'Shadow ' : ''}${mine1 ? 'shiny ' : ''}${name(e.id)} in your collection.`; } else if (e.sy && !shinyOff && !apart) { v = 'keep'; why = 'Shiny.'; }
+        if (sum === 45) { v = 'keep'; why = `Perfect 15/15/15. ${covers.some(c => c.ok && c.by && c.by.e !== e) ? 'Another of yours does its job better, so it only stays for its IVs.' : 'No league or raid needs it right now, so there’s nothing to finish.'}`; } else if (sum === 0) { v = 'keep'; why = 'A rare 0/0/0.'; } else if (e.keep) { v = 'keep'; why = 'You marked this as a keeper.'; } else if (tag) { v = 'keep'; why = gymTag(tag) && gymRank(e.id) ? `Your Gym defender, as you tagged it. For bulk it’s #${gymRank(e.id)}: ${gymWord(gymRank(e.id))}${gymNote(e.id) ? `, though ${gymNote(e.id)}` : ''}.` : `You tagged it ${tag}.`; } else if (e.bb) { v = 'keep'; why = 'Your Best Buddy.'; } else if (star1) { v = 'keep'; why = `The best ${e.sh === 1 ? 'Shadow ' : ''}${mine1 ? 'shiny ' : ''}${name(e.id)} in your collection.`; } else if (e.sy && !shinyOff && !apart) { v = 'keep'; why = 'Shiny.'; }
         else if ((protect && (e.lk || special)) || (keepOnly && only)) { v = 'keep'; why = e.lk ? 'Lucky.' : special ? 'Legendary, Mythical or Ultra Beast.' : `The only ${name(e.id)}${e.sh === 1 ? ' (Shadow)' : ''} in your box.`; }
         if (v && mkd) say.push(mkd);
       }
@@ -169,6 +183,7 @@ export function evaluate(box, { maxLv = 50, protect = true, keepOnly = true, apa
         if (unmarked && e.fav) doubt.push('Its Poké Genie league mark isn’t in the app yet. Load your file again under Add, Import.');
         if (doubt.length) { v = 'look'; why = [mkd, ...doubt, ...(self ? [] : lost.slice(0, 1).map(told))].filter(Boolean).join(' '); }
       }
+      if (!real && !sq && (v === 'keep' || v === 'look') && e.cp >= 1500 && gymRank(e.id) <= 45 && gymRank(e.id) && !(e.tg || []).some(gymTag)) say.push(`It would do well in Gyms: #${gymRank(e.id)} for bulk, ${gymWord(gymRank(e.id))}.`);
       const best = mine.filter(x => !x.over && x.job.tier >= 0).sort((a, b) => b.job.v - a.job.v), f = mine.find(x => x.built && fin.get(e.u).has(x.cp) && x.cp < 10000 && (x.job.tier > 0 || want.has(x.job)));
       res.set(e.u, { v, why: [why, ...say].join(' '), look: v === 'look', job, raid: sq || null, atk, raidReady, lead, best, us: US.get(e.u), mark: mk || null, covers, mine, fin: f ? { where: f.where, mv: f.job.mv, cp: f.cp } : null });
     }

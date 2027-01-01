@@ -1,6 +1,12 @@
 // What's new, shown once after an update. Newest first. go: the screen that has it.
-export const VERSION = '5.9';
+export const VERSION = '6.0';
 export const NEWS = [
+  { v: '6.0', items: [
+    ['Dynamax and Gigantamax', 'They’re now a group of their own, judged for Max Battles. A normal one never stands in for them, and they’re never on the transfer list.', '#box-max', 'Box, Max Battles'],
+    ['The scanner reads the badge', 'Dynamax or Gigantamax, and the level of all three Max Moves when you scroll down to them. Already tagged D&G? That works too.', '#add-scan', 'Add, Scan'],
+    ['Max Battle teams', 'The best three you own for each boss coming up: who attacks, who tanks and what to raise first.', '#battle-max', 'Battle, Raids'],
+    ['Tag helper', 'Sorts your whole box into Raids, leagues, Gyms, Max Battles and more, with a search to tag each group in the game at once.', '#box-tags', 'Box, Tag helper']
+  ] },
   { v: '5.9', items: [
     ['Finished means Ready', 'Anything powered up that knows its attacks is Ready, for raids too. Before, only top league picks could be.', '#box-ready', 'Box, Ready'],
     ['Keep is now Bench', 'Bench stays in your box with nothing to do right now. One attack away from finished moves to Build.', '#box-keep', 'Box, Bench'],

@@ -6,7 +6,7 @@ import { teamOwn, oneStr, specId } from '../boxlogic.js';
 import { lacks, mvHow } from '../keep.js';
 import { sim } from '../sim.js';
 import { openSpecies } from './species.js';
-import { raidsTab, openParty } from './party.js';
+import { raidsTab, openParty, openMax } from './party.js';
 import { evalBox } from './box.js';
 import { judge, keyFor } from '../ask.js';
 
@@ -17,10 +17,10 @@ let root, tick;
 export default {
   async show(el, arg) {
     root = el; if (store.box.length) evalBox(); /* so a Pokémon that's finished for one league isn't offered for another */ const { cur } = rotationsNow(), live = cur?.formats.filter(f => DB.formats.has(f)) || [];
-    if (arg === 'saved') S.mode = 'saved'; if (arg === 'raids' || arg?.startsWith('raid~')) S.mode = 'raids'; if (arg === 'box') S.mode = 'box';
-    let ask = null; const boss = arg?.startsWith('raid~') ? arg.slice(5) : null; if (!boss && arg?.includes('~')) { const [f, l] = arg.split('~'); arg = f; ask = l.split(',').filter(i => DB.sp.has(i)); if (/saved|raids/.test(S.mode)) S.mode = 'top'; S.list = false; } // a link to one team: #battle-format~a,b,c
+    if (arg === 'saved') S.mode = 'saved'; if (arg === 'raids' || arg === 'max' || /^(raid|max)~/.test(arg || '')) S.mode = 'raids'; S.toMax = arg === 'max'; if (arg === 'box') S.mode = 'box';
+    let ask = null; const boss = /^(raid|max)~/.test(arg || '') ? arg.split('~')[1] : null, big = arg?.startsWith('max~'); if (!boss && arg?.includes('~')) { const [f, l] = arg.split('~'); arg = f; ask = l.split(',').filter(i => DB.sp.has(i)); if (/saved|raids/.test(S.mode)) S.mode = 'top'; S.list = false; } // a link to one team: #battle-format~a,b,c
     const want = DB.formats.has(arg) ? arg : S.id && DB.formats.has(S.id) ? S.id : DB.formats.has(store.settings.lastFmt) && live.includes(store.settings.lastFmt) ? store.settings.lastFmt : live[0] || 'all-1500';
-    await pickFormat(want); if (boss) openParty(boss); if (ask?.length === 3 && want === arg) { const k = teamKey(ask), t = [...store.teams.filter(x => x.f === want), ...S.F.teams].find(x => teamKey(x.m.map(m => m.id)) === k) || mk([ask], 'solver')[0]; S.shown = [t, ...S.shown.filter(x => teamKey(x.m.map(m => m.id)) !== k)]; drawTeams(); openTeam(t, S.F); }
+    await pickFormat(want); if (boss) big ? openMax(boss) : openParty(boss); if (ask?.length === 3 && want === arg) { const k = teamKey(ask), t = [...store.teams.filter(x => x.f === want), ...S.F.teams].find(x => teamKey(x.m.map(m => m.id)) === k) || mk([ask], 'solver')[0]; S.shown = [t, ...S.shown.filter(x => teamKey(x.m.map(m => m.id)) !== k)]; drawTeams(); openTeam(t, S.F); }
     tick = setInterval(() => { const c = $('#ends'); if (c && cur) c.textContent = `Ends in ${until(cur.end)}`; }, 30000);
   }, leave() { clearInterval(tick); }
 };
@@ -93,7 +93,7 @@ function draw() {
 }
 function drawTeams() {
   const el = $('#teams', root), F = S.mode === 'box' ? boxF() : S.F;
-  if (S.mode === 'saved') return drawSaved(el); if (S.mode === 'raids') return raidsTab(el);
+  if (S.mode === 'saved') return drawSaved(el); if (S.mode === 'raids') return raidsTab(el).then(() => { if (S.toMax) { S.toMax = false; $('#mxs', el)?.scrollIntoView({ block: 'start' }); } });
   if (S.mode === 'box' && !store.box.length) { el.innerHTML = `<div class="empty"><h3>Your box is empty</h3><p>Add your Pokémon and this tab builds teams you can actually field.</p><a class="btn pri" href="#add">Add Pokémon</a></div>`; return; }
   const list = S.list ? teamsFor(F).filter(allow).sort((a, b) => (b.src === 'tested') - (a.src === 'tested') || (b.ts || 0) - (a.ts || 0) || b.s - a.s) : S.shown, l = S.mode === 'top' ? left() : 0;
   el.innerHTML = `<div class="scroll"><a class="chip" href="#meta-${F.info.id}">Rankings</a>${S.mode === 'top' ? `<button class="chip" id="only" aria-pressed="${S.only}">I can build these</button><button class="chip" id="all" aria-pressed="${S.list}">Show all ${teamsFor(F).filter(allow).length}</button>` : ''}${store.box.length && keyFor(store.ai) ? '<button class="chip" id="dexp">Ask Dex to pick</button>' : ''}<button class="chip" id="around">Build around…</button><button class="chip" id="seenit">Add a team I saw</button></div>

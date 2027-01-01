@@ -1,5 +1,6 @@
 // Rates one Pokémon for every league, the way Poké Genie does: which evolution to use, its IV rank out of 4,096, the
 // percentage, the stat product and what it costs. Everything is worked out here from the CP, HP and IVs that were scanned.
+import { KIND, maxOf } from './max.js';
 import { DB, sp, name, bare, mvName } from './db.js';
 import { LEAGUES, beats, cut, leagueByCp, ivRank } from './calc.js';
 import { uses, costTo, line } from './boxlogic.js';
@@ -24,10 +25,10 @@ const HEAD = ['Index', 'Name', 'Form', 'Pokemon Number', 'Gender', 'CP', 'HP', '
 const REGION = { alolan: 'Alola', galarian: 'Galar', hisuian: 'Hisui', paldean: 'Paldea' }, formOf = id => { const f = (sp(id).speciesName.match(/\((.*?)\)/)?.[1] || '').replace(/^Shadow$/, ''); return REGION[f.toLowerCase()] || f; };
 export function toCSV(box, ev, maxLv) {
   const q = v => { v = v == null ? '' : String(v); return /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : /^[=+@-]/.test(v) && isNaN(v) ? `'${v}` : v; }, day = d => d ? d.replace(/^(\d+)-0?(\d+)-0?(\d+)$/, '$2/$3/$1') : '', V = { ready: 'Ready', build: 'Build', keep: 'Bench', look: 'Your call', move: 'Transfer' }, KEYS = ['G', 'U', 'L', 'M'];
-  const head = [...HEAD, ...['G', 'U', 'L'].flatMap(k => PER.map(p => `${p} (${k})`)), 'Marked for PvP use', ...PER.map(p => `${p} (M)`), 'XL Candy Cost (G)', 'XL Candy Cost (U)', 'XL Candy Cost (L)', 'XL Candy Cost (M)', 'Best league', 'Verdict', 'Why', 'Shiny', 'Best Buddy', 'Tags'];
+  const head = [...HEAD, ...['G', 'U', 'L'].flatMap(k => PER.map(p => `${p} (${k})`)), 'Marked for PvP use', ...PER.map(p => `${p} (M)`), 'XL Candy Cost (G)', 'XL Candy Cost (U)', 'XL Candy Cost (L)', 'XL Candy Cost (M)', 'Best league', 'Verdict', 'Why', 'Shiny', 'Best Buddy', 'Tags', 'Dynamax/Gigantamax', 'Max Move levels'];
   const rows = box.map((e, i) => {
     const r = ev?.res.get(e.u), a = assess(e, r, maxLv), by = Object.fromEntries(a.rows.map(x => [x.key, x])), cell = k => { const x = by[k]; return !x || x.over ? PER.map(() => '') : [x.beats.toFixed(2) + '%', x.rank, x.pct.toFixed(2) + '%', x.cost.dust, x.cost.candy, bare(x.id), formOf(x.id), e.sh || 0]; }, mv = e.mv || [];
-    return [i + 1, bare(e.id), formOf(e.id), sp(e.id).dex, '', e.cp, e.hp, ...e.iv, ((e.iv[0] + e.iv[1] + e.iv[2]) / 45 * 100).toFixed(1), e.lv, e.lv, ...[0, 1, 2].map(k => mv[k] ? mvName(mv[k]) : ''), e.at && isNaN(e.at) ? e.at : '', '', day(e.cd), e.kg || '', '', e.lk ? 1 : 0, e.sh || 0, e.fav || 0, '', ...['G', 'U', 'L'].flatMap(cell), e.lb?.[0] || a.best?.key || '', ...cell('M'), ...KEYS.map(k => by[k] && !by[k].over ? by[k].cost.xl : ''), a.best ? `${a.best.league}${a.best.id !== e.id ? ` as ${name(a.best.id)}` : ''}` : '', V[r?.v] || '', r?.why || '', e.sy ? 1 : 0, e.bb ? 1 : 0, (e.tg || []).join('; ')].map(q).join(',');
+    return [i + 1, bare(e.id), formOf(e.id), sp(e.id).dex, '', e.cp, e.hp, ...e.iv, ((e.iv[0] + e.iv[1] + e.iv[2]) / 45 * 100).toFixed(1), e.lv, e.lv, ...[0, 1, 2].map(k => mv[k] ? mvName(mv[k]) : ''), e.at && isNaN(e.at) ? e.at : '', '', day(e.cd), e.kg || '', '', e.lk ? 1 : 0, e.sh || 0, e.fav || 0, '', ...['G', 'U', 'L'].flatMap(cell), e.lb?.[0] || a.best?.key || '', ...cell('M'), ...KEYS.map(k => by[k] && !by[k].over ? by[k].cost.xl : ''), a.best ? `${a.best.league}${a.best.id !== e.id ? ` as ${name(a.best.id)}` : ''}` : '', V[r?.v] || '', r?.why || '', e.sy ? 1 : 0, e.bb ? 1 : 0, (e.tg || []).join('; '), KIND[maxOf(e)], maxOf(e) && e.xm ? e.xm.map(x => x ?? '?').join('/') : ''].map(q).join(',');
   });
   return '\ufeff' + [head.join(','), ...rows].join('\n') + '\n';
 }

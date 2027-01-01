@@ -124,6 +124,32 @@ export function shadowPage({ data, width: W, height: H }, hy) {
 export function isLucky({ data, width: W }, hy) { let n = 0; for (let y = Math.floor(hy - W * .068); y < hy - W * .03; y++) for (let x = Math.round(W * .34); x < W * .66; x++) { const i = (y * W + x) * 4, r = data[i], g = data[i + 1], b = data[i + 2]; if (g > 165 && g - r > 55 && g - b > 45) n++; } return n > W * .22; }
 /* The Best Buddy ribbon left of the name: a yellow heart on red. Other text there is dark. */
 export function isBuddy({ data, width: W }, hy, lucky) { const y0 = hy - W * (lucky ? .117 : .067); let gold = 0, red = 0; for (let y = Math.floor(y0 - W * .036); y < y0 + W * .036; y++) for (let x = Math.round(W * .06); x < W * .6; x++) { const i = (y * W + x) * 4, r = data[i], g = data[i + 1], b = data[i + 2]; if (r > 215 && g > 170 && b < 110) gold++; else if (r > 200 && g < 140 && b < 150 && r - g > 80) red++; } return gold > W * W * .0004 && red > W * W * .0004; }
+/* The round badge under the weight of a Pokémon caught as Dynamax (bright pink) or Gigantamax (dark). 1, 2 or null. It also shows
+   through the red of an open appraisal, though the bars may cover its lower half, so the red is worked out from the card beside it. */
+export function maxBadge({ data, width: W, height: H }, hy, tinted) {
+  const raw = (x, y) => { const i = (Math.round(y) * W + Math.round(x)) * 4; return [data[i], data[i + 1], data[i + 2]]; }, RED = [158, 18, 18], cx = W * .3685, pink = ([r, g, b]) => r > 70 && r - g > 60 && r - b > 18 && b - g > 22, share = (l, f) => l.filter(f).length / l.length; let best = null;
+  for (let cy = Math.ceil(hy + W * .37); cy < Math.min(H - W * .05, hy + W * .69); cy++) {
+    const card = tinted ? raw(W * .43, cy - W * .055) : null, a = tinted ? (card[1] - 18) / 237 : 1; if (tinted && (a < .15 || a > .8 || Math.abs(card[1] - card[2]) > 14 || card[0] - card[1] < 30)) continue; // that spot has to be plain card
+    const px = (x, y) => { const c = raw(x, y); return a === 1 ? c : c.map((v, i) => (v - RED[i] * (1 - a)) / a); }, ring = r => { const l = []; for (let t = tinted ? 186 : 0; t <= (tinted ? 354 : 348); t += 12) l.push(px(cx + Math.cos(t * Math.PI / 180) * r * W, cy + Math.sin(t * Math.PI / 180) * r * W)); return l; };
+    const gap = share(ring(.0392), c => Math.min(...c) > 130); if (gap < .55) continue; const rim = share(ring(.0447), pink), fill = share([.033, .028, .022].flatMap(ring), pink), s = gap + rim + fill; if (rim > .5 && fill > .5 && !(best?.s >= s)) best = { s, cy, px };
+  }
+  if (!best) return null; const { cy, px } = best, v = [], R = W * .034; for (let y = -Math.round(R); y <= (tinted ? -1 : R); y++) for (let x = -Math.round(R); x <= R; x++) { if (Math.hypot(x, y) > R) continue; const c = px(cx + x, cy + y); if (pink(c)) v.push(c[0] + 31 * y / R); } // it darkens towards the bottom
+  const m = v.sort((p, q) => p - q)[v.length >> 1]; return v.length < W * W * .0008 || Math.abs(m - 160) < 9 ? null : m > 160 ? 1 : 2;
+}
+/* The pink “Max Moves” ribbon further down the page. Returns its middle. */
+export function findRibbon({ data, width: W, height: H }) {
+  const on = (x, y) => { const i = (y * W + Math.round(W * x)) * 4, r = data[i], g = data[i + 1], b = data[i + 2]; return r > 215 && g < 95 && b > 65 && b < 150; }; let s = -1;
+  for (let y = 0; y < H; y++) { const k = on(.372, y) && on(.387, y) && on(.613, y) && on(.628, y); if (k && s < 0) s = y; if (!k && s >= 0) { const h = y - s; if (h > W * .045 && h < W * .075) return (s + y) / 2; s = -1; } } return null;
+}
+const tileWord = t => { const w = t.toUpperCase().replace(/[^A-Z0-9]/g, ''), n = w.match(/^L?[EF]?[VY]?E?[LI1]([123])$/) || w.match(/LEV\w*?([123])$/); return /LOCK|OCKE/.test(w) ? 0 : n ? +n[1] : /^M[A4]X/.test(w) ? 3 : null; };
+/* Under the ribbon: Max Attack, Max Guard and Max Spirit, each with its level, MAX! or LOCKED. */
+export async function readMaxMoves(src, ry) {
+  const W = src.width, out = { xm: [null, null, null], mx: null }; if (ry + W * .29 > src.height) return null; const t = src.getContext('2d', { willReadFrequently: true }).getImageData(Math.round(W * .15), Math.round(ry + W * .2), 1, 1).data; if (!(t[0] > 215 && t[0] - t[1] > 10 && t[2] - t[1] > 5)) return null; // no pink tile: Zacian, Zamazenta and Eternatus keep theirs folded away
+  const E = await engine();
+  for (const [i, x] of [.236, .5, .764].entries()) out.xm[i] = tileWord(await E.word(crop(src, W * (x - .088), ry + W * .238, W * .176, W * .044, (r, g, b) => { const l = .3 * r + .59 * g + .11 * b; return l < 150 ? 0 : l < 185 ? 128 : 255; }, 66)));
+  if (ry + W * .44 < src.height) { const t = (await E.block(crop(src, W * .09, ry + W * .325, W * .29, W * .115, dark, 150))).toUpperCase().replace(/\s+/g, ' ').trim(); if (/^\W*(G|6|C)\W?\s?M[AR]X/.test(t)) out.mx = 2; else if (/^\W*M[AR]X\s?[A-Z]{3}/.test(t)) out.mx = 1; }
+  return out.xm.some(x => x !== null) ? out : null;
+}
 /* The level gauge: a white dot on the half circle behind the Pokémon. Gives the level even when the CP is covered.
    Returns how far along it is, 0 to 1, or null when something hides it. */
 export function gauge({ data, width: W, height: H }, hy, lucky, dbg) {
@@ -373,9 +399,11 @@ export async function readStill(src, w0, h0, { tags = [] } = {}) {
     const hy = hb.y * k, lucky = isLucky(im, hb.y), eye = newLook(); look(eye, cpShapes(src, w0, hb.y * w0 / small.width, lucky, null)); if (lucky) out.lk = 1; if (isBuddy(im, hb.y, lucky)) out.bb = 1;
     if (bars) { const st = await readStory(big, bars); if (st.cd) out.cd = st.cd; out.who = whoIs(st.who); } Object.assign(out, await identify(big, hy, bars?.iv, lucky, { g: gauge(im, hb.y, lucky), eye, buddy: out.bb, who: out.who })); const kg = await readKg(big, hy, null, bars?.y0); if (kg) { out.kg = kg.kg; types = readTypes(im, hb.y, kg.row); }
     const mk = await readMark(big, hy, lucky, out.text); if (mk) out.mk = mk; if (shadowPage(im, hb.y)) out.sh = 1; if (!out.cd) { const cd = await readBadge(big, hy); if (cd) out.cd = cd; }
+    const mx = maxBadge(im, hb.y, !!bars); if (mx) out.mx = mx;
   }
   if (!bars) { const st = findStrip(im, hb ? hb.y : 0); if (st) { const r = await readStrip(big, st, k, true); if (r.cd && !out.cd) out.cd = r.cd; if (r.dust) out.dust = r.dust; const cy = await readCandy(big, st, k); if (cy) out.candy = cy; } }
   if (tab) { const m = await readMoves(big, im, tab, idsOf(out)); if (m.mv?.some(Boolean)) out.mv = m.mv; if (m.shadow) out.sh = 1; else if (m.purified) out.sh = 2; else if (m.end && !tab.pvp && out.mv) out.sh = 0; }
+  const rib = !bars && findRibbon(im); if (rib) { const r = await readMaxMoves(big, rib * k); if (r) { out.xm = r.xm; out.mx ??= r.mx ?? undefined; } }
   if (hb) { const t = await readTags(big, hb.y * k, tags); if (t.length) { out.tg = t; fromTags(out); } } if (!bars && purifyButton(im, hb ? hb.y : 0)) out.sh = 1;
   out.thumb = thumb(big, .7); big.width = big.height = small.width = small.height = 0; return byType(settle(out), types);
 }
@@ -414,7 +442,7 @@ export async function readVideo(file, { onfound, ondrop, onprogress, ondust, onc
   function twin() {
     const o = cur.out, live = past.filter(p => !p.gone && p !== cur), last = live[live.length - 1]; for (const p of live.slice(-9)) {
       if (!samePokemon(p, cur, p === last, far(p.sg, cur.sg))) continue; const q = p.out;
-      const best = o.exact || !q.exact ? { ...q, ...o } : { ...o, ...q }; for (const k of ['mv', 'sh', 'lk', 'bb', 'sy', 'mk', 'cp', 'iv', 'kg', 'hp']) best[k] = o[k] ?? q[k]; if (q.mv && o.mv && q.mv.filter(Boolean).length > o.mv.filter(Boolean).length) best.mv = q.mv; best.cp = o.exact || !q.exact ? o.cp ?? q.cp : q.cp; best.cd = cur.story ? o.cd : p.story ? q.cd : o.cd || q.cd; p.gone = true; ondrop?.(p.id); if (o.tg || q.tg) best.tg = [...new Set([...(o.tg || []), ...(q.tg || [])])]; cur.g ??= p.g; cur.types ||= p.types; cur.out = best; cur.seen += p.seen; cur.done ||= p.done; cur.story ||= p.story; if (!cur.out.exact) pool(cur.eye, p.eye); return;
+      const best = o.exact || !q.exact ? { ...q, ...o } : { ...o, ...q }; for (const k of ['mv', 'sh', 'lk', 'bb', 'sy', 'mk', 'cp', 'iv', 'kg', 'hp', 'mx']) best[k] = o[k] ?? q[k]; if (o.xm || q.xm) best.xm = [0, 1, 2].map(i => o.xm?.[i] ?? q.xm?.[i] ?? null); cur.mxT = Math.max(cur.mxT || 0, p.mxT || 0); if (q.mv && o.mv && q.mv.filter(Boolean).length > o.mv.filter(Boolean).length) best.mv = q.mv; best.cp = o.exact || !q.exact ? o.cp ?? q.cp : q.cp; best.cd = cur.story ? o.cd : p.story ? q.cd : o.cd || q.cd; p.gone = true; ondrop?.(p.id); if (o.tg || q.tg) best.tg = [...new Set([...(o.tg || []), ...(q.tg || [])])]; cur.g ??= p.g; cur.types ||= p.types; cur.out = best; cur.seen += p.seen; cur.done ||= p.done; cur.story ||= p.story; if (!cur.out.exact) pool(cur.eye, p.eye); return;
     }
   }
   try {
@@ -428,7 +456,8 @@ export async function readVideo(file, { onfound, ondrop, onprogress, ondust, onc
         if (pend) { if (pend.top) start(pend.sg, t); else if (!pend.deep) { pend.deep = 1; prev = null; continue; } pend = null; } if (!cur || cur.gym) { prev = null; continue; } cur.deep = true;
         if (tab && prev?.tab && Math.abs(prev.tab - tab.y) < GLIDE) { // a page keeps gliding after a flick; each frame is still sharp
           if (!cur.done) await moves(im, tab); await strip(im, 0); if (cur.out.sh === undefined && purifyButton(im, 0)) { cur.out.sh = 1; emit(); } }
-        prev = tab ? { tab: tab.y } : null; continue;
+        const rib = findRibbon(im); if (rib && prev?.rib && Math.abs(prev.rib - rib) < GLIDE) await maxes(rib);
+        prev = tab || rib ? { tab: tab?.y, rib } : null; continue;
       }
       if (hb.y <= W * .8) { // scrolled a little: never the start of a new one
         if (pend) { if (pend.top) start(pend.sg, t); pend = null; } if (!cur) start(sigOf(im.data, hb.y), t); const glide = prev?.y && Math.abs(prev.y - hb.y) < GLIDE; prev = { y: hb.y }; cur.deep = true; if (!glide || cur.gym) continue;
@@ -442,7 +471,7 @@ export async function readVideo(file, { onfound, ondrop, onprogress, ondust, onc
       else if (cur.deep) { // at the top again without a swipe being seen: scrolled back, or the next one
         k = await readKg(still(), hb.y * kB, kgRow, bars && bars.y0 * kB); if (cur.out.kg && k ? k.kg !== cur.out.kg && !(far(cur.sg, sg) < .08 && kgLike(k.kg, cur.out.kg)) : false) { start(sg, t); cur.back = true; } else cur.deep = false; }
       else if (cur.skip && far(cur.sg, sg, 2) > .015) { k = await readKg(still(), hb.y * kB, kgRow, bars && bars.y0 * kB); if (k && cur.out.kg && k.kg !== cur.out.kg) start(sg, t); } // a twin slid in while skipping ahead
-      cur.seen++; const lucky = isLucky(im, hb.y); if (!cur.out.exact || cur.g == null) cur.g = gauge(im, hb.y, lucky) ?? cur.g; if (isBuddy(im, hb.y, lucky)) cur.out.bb = 1; if (lucky) cur.out.lk = 1;
+      cur.seen++; const lucky = isLucky(im, hb.y); if (!cur.out.exact || cur.g == null) cur.g = gauge(im, hb.y, lucky) ?? cur.g; if (isBuddy(im, hb.y, lucky)) cur.out.bb = 1; if (lucky) cur.out.lk = 1; if (!cur.out.mx && (cur.mxB = (cur.mxB || 0) + 1) < 9) { const m = maxBadge(im, hb.y, !!bars); if (m && m === cur.mxS) { cur.out.mx = m; if (past.includes(cur)) emit(); } cur.mxS = m; } // the same answer twice
       if (!cur.out.exact && cur.seen < 7) { still(); look(cur.eye, cpShapes(peak, peak.width, hb.y * kB, lucky, box, cur.eye.dy)); }
       if (!cur.out.kg && cur.kgT < 5) { cur.kgT++; k ||= await readKg(still(), hb.y * kB, kgRow, bars && bars.y0 * kB); if (k) { cur.out.kg = k.kg; kgRow = k.row; if (past.includes(cur)) emit(); } }
       if (k && (!cur.types || !bars)) cur.types = readTypes(im, hb.y, k.row) || cur.types;
@@ -468,6 +497,10 @@ export async function readVideo(file, { onfound, ondrop, onprogress, ondust, onc
   }
   /* Candy, date and attacks on a page without the appraisal, still or gliding. */
   async function page(im, y) { await strip(im, y); if (cur.out.sh === undefined && purifyButton(im, y)) { cur.out.sh = 1; emit(); } const tab = !cur.done && findTabs(im, y + W * .3); if (tab) await moves(im, tab); }
+  /* Max Move levels. A tile under one of the round buttons can be read a moment later, as the page glides. */
+  async function maxes(y) {
+    if ((cur.mxT = (cur.mxT || 0) + 1) > 4 || cur.out.xm?.every(x => x !== null)) return; const r = await readMaxMoves(still(), y * kB); if (!r) return; cur.out.xm = [0, 1, 2].map(i => cur.out.xm?.[i] ?? r.xm[i]); if (r.mx && !cur.out.mx) cur.out.mx = r.mx; if (past.includes(cur)) emit();
+  }
   async function pills(big, y) { if (!tags.length || (cur.pillT = (cur.pillT || 0) + 1) > (cur.out.tg?.length ? 1 : 2)) return; const t = await readTags(big, y, tags); if (t.length) { cur.out.tg = [...new Set([...(cur.out.tg || []), ...t])]; fromTags(cur.out); } }
   /* Candy belongs to the whole family. The value read most often wins, so one bad read can't stick. Low on the screen the
      round buttons cover the numbers, so that spot is tried once, late, in case the page never scrolls. */

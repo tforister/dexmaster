@@ -26,7 +26,7 @@ export function buildGuide(raw, { idFrom, P, notes }) {
     const F = d.friendshipMilestoneSettings, lv = +(d.templateId || '').match(/^FRIENDSHIP_LEVEL_(\d)$/)?.[1]; if (F && lv) g.friends.push({ n: ['', 'Good', 'Great', 'Ultra', 'Best', 'Forever'][lv], off: F.tradingDiscount || 0, atk: F.attackBonusPercentage });
   }
   for (const n of fxRaw) {
-    const m = mv(n.uniqueId); if (!m) { g.gaps.push(String(n.uniqueId)); continue; }
+    const m = mv(n.uniqueId)?.replace(/^(MULTI_ATTACK)_.*/, '$1'); if (m === 'MULTI_ATTACK' && g.gaps.includes(m)) continue; const xy = m?.match(/^TEMP_EVOLUTION_MEGA_([XYZ])_V\d+_POKEMON_(\w+)$/); if (xy && notes?.extra?.some(x => x.ids.includes(`${xy[2]}_mega_${xy[1]}`.toLowerCase()))) continue; // told by hand in the notes if (!m) { g.gaps.push(String(n.uniqueId)); continue; }
     const by = gives.get(m), ids = by ? [by.to] : [...P.values()].filter(p => p.released && !(p.tags || []).includes('shadow') && [...(p.chargedMoves || []), ...(p.extraChargedMoves || [])].includes(m)).map(p => p.speciesId), l = learn.get(ids[0]);
     if (!ids.length) { g.gaps.push(m); continue; }
     if (!notes?.effects?.[m]) g.gaps.push(m);

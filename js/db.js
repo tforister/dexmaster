@@ -1,5 +1,5 @@
 // Game data access. init() must finish before anything else is used.
-export const DB = { sp: new Map(), mv: new Map(), byDex: new Map(), megas: new Map(), evo: {}, pve: {}, ranks: {}, uses: null, candy: {}, art: {}, season: null, meta: null, changes: [], formats: new Map(), search: [] };
+export const DB = { sp: new Map(), mv: new Map(), byDex: new Map(), megas: new Map(), evo: {}, pve: {}, ranks: {}, uses: null, max: null, candy: {}, art: {}, season: null, meta: null, changes: [], formats: new Map(), search: [] };
 const cache = new Map();
 export async function load(f) {
   if (!cache.has(f)) cache.set(f, fetch('data/' + f).then(r => { if (!r.ok) throw new Error(`${f}: ${r.status}`); return r.json(); }).catch(e => { cache.delete(f); throw e; }));
@@ -25,8 +25,8 @@ export function index(core) {
   DB.search = core.pokemon.filter(p => !p.dup && !p.shadow).map(p => ({ id: p.speciesId, n: p.speciesName.toLowerCase(), d: p.dex, mega: p.mega, rel: p.released }));
 }
 export async function init() {
-  const [core, season, ranks, meta, changes, art, uses] = await Promise.all([load('core.json'), load('season.json'), load('ranks.json'), load('meta.json'), load('changes.json'), load('art.json').catch(() => ({})), load('uses.json').catch(() => null)]);
-  index(core); Object.assign(DB, { season, ranks, meta, changes, art, uses });
+  const [core, season, ranks, meta, changes, art, uses, max] = await Promise.all([load('core.json'), load('season.json'), load('ranks.json'), load('meta.json'), load('changes.json'), load('art.json').catch(() => ({})), load('uses.json').catch(() => null), load('max.json').catch(() => null)]);
+  index(core); Object.assign(DB, { season, ranks, meta, changes, art, uses, max });
   season.formats.forEach(f => DB.formats.set(f.id, f));
 }
 export async function format(id) {
