@@ -1,7 +1,7 @@
 // Home: the person's own trainer screenshot becomes the top of the app, and its colours carry down the page.
 // The picture is cropped and stored on the phone only.
 import { DB, format, rotationsNow, load, lgKey, short, name, full } from '../db.js';
-import { $, $$, esc, art, orb, nm, sheet, toast, until, when, n0, confirmSheet } from '../ui.js';
+import { $, $$, esc, art, orb, nm, sheet, toast, until, when, n0, confirmSheet, orbOf } from '../ui.js';
 import { store } from '../store.js';
 import { bestTeams, bindCards, card } from './battle.js';
 import { openRaid } from './more.js';
@@ -37,7 +37,7 @@ export default {
     <div class="quick"><a href="#add">${I.scan}Scan</a><a href="#meta-${live[0] || 'all-1500'}">${I.rank}Rankings</a><a href="#more-sim">${I.sim}Simulate</a><a href="#more-search">${I.find}Find</a></div>
     <div class="sec"><h2>Team to try</h2><button class="lnk" id="an">Show another</button></div><div id="tm"><div class="team" style="min-height:236px"></div></div>
     <div class="sec"><h2>Your box</h2>${ev ? `<a class="lnk" href="#box">See all ${n0(store.box.length)}</a>` : ''}</div>
-    ${ev ? `<div class="big3">${[['ready', 'Ready'], ['build', 'Build'], ['keep', 'Bench'], ['move', 'Transfer']].map(([k, l]) => `<button data-v="${k}"><b>${cnt[k]}</b>${l}</button>`).join('')}</div><div class="scroll mons">${store.box.filter(e => ev.res.get(e.u).v === 'ready').sort((a, b) => (ev.res.get(b.u).lead?.meta || 0) - (ev.res.get(a.u).lead?.meta || 0)).slice(0, 14).map(e => `<button data-e="${e.u}">${orb(specId(e))}<span>${esc(name(e.id))}</span><small>${ev.res.get(e.u).lead?.L.short || (ev.res.get(e.u).max ? 'Max' : 'Raids')}</small></button>`).join('')}</div>` : `<div class="panel"><p style="margin-bottom:12px">Add your Pokémon to get teams you can actually field.</p><a class="btn pri block" href="#add">Add Pokémon</a></div>`}
+    ${ev ? `<div class="big3">${[['ready', 'Ready'], ['build', 'Build'], ['keep', 'Bench'], ['move', 'Transfer']].map(([k, l]) => `<button data-v="${k}"><b>${cnt[k]}</b>${l}</button>`).join('')}</div><div class="scroll mons">${store.box.filter(e => ev.res.get(e.u).v === 'ready').sort((a, b) => (ev.res.get(b.u).lead?.meta || 0) - (ev.res.get(a.u).lead?.meta || 0)).slice(0, 14).map(e => `<button data-e="${e.u}">${orbOf(e)}<span>${esc(name(e.id))}</span><small>${ev.res.get(e.u).lead?.L.short || (ev.res.get(e.u).max ? 'Max' : 'Raids')}</small></button>`).join('')}</div>` : `<div class="panel"><p style="margin-bottom:12px">Add your Pokémon to get teams you can actually field.</p><a class="btn pri block" href="#add">Add Pokémon</a></div>`}
     <div id="rd"></div><div id="ev"></div>
     ${L ? `<div class="sec"><h2>Your battles</h2><a class="lnk" href="#more-log">Battle log</a></div><div class="big3 three"><div><b>${L}</b>games</div><div><b>${Math.round(w / L * 100)}%</b>won</div><div><b>${store.teams.length}</b>starred</div></div>` : ''}</div>`;
     begin();
@@ -70,7 +70,7 @@ function trainer() {
   const B = store.box, L = store.log, w = L.filter(g => g.r === 'w').length, c = f => n0(B.filter(f).length), top = [...B].sort((a, b) => b.cp - a.cp).slice(0, 3), R = store.rating, kv = (a, b) => `<div class="kv"><span>${a}</span><span class="num">${b}</span></div>`, tm = [...store.teams].filter(t => t.w + t.l).sort((a, b) => b.w / (b.w + b.l) - a.w / (a.w + a.l) || b.w - a.w)[0];
   const s = sheet('Trainer stats', `<div class="panel">${B.length ? kv('Pokémon in your box', n0(B.length)) + kv('Species', n0(new Set(B.map(e => e.id)).size)) + kv('Perfect 15/15/15', c(e => e.iv.every(x => x === 15))) + kv('Shadow', c(e => e.sh === 1)) + kv('Lucky', c(e => e.lk)) : '<p>Add your Pokémon to see your numbers here.</p>'}</div>
   <div class="panel">${L.length ? kv('Battles logged', L.length) + kv('Win rate', Math.round(w / L.length * 100) + '%') + (tm ? kv('Best team', `${tm.m.map(m => esc(full(m.id))).join(', ')} (${tm.w}–${tm.l})`) : '') : '<p>Star a team and log your games to track your win rate.</p>'}${R.length ? kv('Peak rating logged', n0(Math.max(...R.map(r => r.v)))) : ''}</div>
-  ${top.length ? `<div class="sec"><h2>Highest CP</h2></div><div class="rows">${top.map(e => `<button class="sp" data-e="${e.u}">${orb(specId(e))}<span class="t"><b>${nm(specId(e))}</b><small>${e.iv.join('/')}</small></span><span class="v">${n0(e.cp)}</span></button>`).join('')}</div>` : ''}
+  ${top.length ? `<div class="sec"><h2>Highest CP</h2></div><div class="rows">${top.map(e => `<button class="sp" data-e="${e.u}">${orbOf(e)}<span class="t"><b>${nm(specId(e))}</b><small>${e.iv.join('/')}</small></span><span class="v">${n0(e.cp)}</span></button>`).join('')}</div>` : ''}
   <div class="pad g2"><a class="btn" href="#more-log">Battle log</a><button class="btn" id="ph2">Change photo</button></div>`);
   $$('[data-e]', s.el).forEach(b => b.onclick = () => openEntry(store.box.find(e => e.u === b.dataset.e))); $('#ph2', s.el).onclick = () => { s.close(); cardMenu(); };
 }

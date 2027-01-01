@@ -60,4 +60,4 @@ export const short = f => fname(f).replace(/^(Great|Ultra|Master) League: Mega E
 export const bare = id => (sp(id)?.speciesName || id).replace(/\s*\(.*?\)/g, '');
 /* Pictures load from PokeAPI's public sprite set at run time. None are stored in this project. */
 export const ART = 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/';
-export function artUrl(id) { const k = String(DB.art[plain(id)] ?? sp(id)?.dex ?? 0); return ART + (k[0] === 'a' ? 'official-artwork/' + k.slice(1) : 'home/' + k) + '.png'; }
+export function artUrl(id, shiny) { const k = String(DB.art[plain(id)] ?? sp(id)?.dex ?? 0), s = shiny ? 'shiny/' : ''; return ART + (k[0] === 'a' ? `official-artwork/${s}${k.slice(1)}` : `home/${s}${k}`) + '.png'; }

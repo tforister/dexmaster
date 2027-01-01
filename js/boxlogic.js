@@ -148,11 +148,14 @@ export function safeBatches(list, box, max = 30) {
 const within = (a, b) => { a = String(a); b = String(b); let i = 0; for (const c of b) if (c === a[i]) i++; return i === a.length; };
 /* A CP read without the bars can be missing a digit that the Pokémon was standing in front of. */
 export const cpFits = (a, b) => !a || !b || a === b || (String(a).length < String(b).length && String(a).length > 1 && within(a, b));
+const canHave = (id, mv) => { const p = sp(id), all = [...p.fastMoves, ...p.chargedMoves, ...(p.extraChargedMoves || []), 'FRUSTRATION', 'RETURN']; return mv.filter(Boolean).every(m => all.includes(m)); };
 /* Which Pokémon in the box is this? taken holds the ones other scans have already claimed, so twins stay apart. */
 export function matchScan(f, box, taken = new Set()) {
   const sh = e => f.sh === undefined || (e.sh === 1) === (f.sh === 1), all = f.iv?.join(), names = new Set((f.cand || []).filter(c => c.name > .6).map(c => c.id)), same = e => e.id === f.id && e.cp === f.cp && e.hp === f.hp;
   /* Its weight never changes while it stays the same species, so the same weight is the same Pokémon. */
-  if (f.kg) { const l = box.filter(e => e.kg === f.kg && (f.iv ? e.id === f.id && e.iv.join() === all : (e.id === f.id || names.has(e.id)) && e.hp === f.hp)); if (l.length === 1) return { e: l[0], same: !!f.iv && same(l[0]) }; }
+  if (f.kg) { const l = box.filter(e => e.kg === f.kg && (f.iv ? e.id === f.id && e.iv.join() === all : (e.id === f.id || names.has(e.id)) && e.hp === f.hp)); if (l.length === 1) return { e: l[0], same: !!f.iv && same(l[0]) };
+    /* The name wasn't readable: the same weight to the gram, the same HP and attacks it can have still mean just one. */
+    if (!f.iv && !names.size && f.hp && f.mv?.filter(Boolean).length > 1) { const m = box.filter(e => e.kg === f.kg && e.hp === f.hp && sh(e) && !(f.mx && e.mx != null && e.mx !== f.mx) && (!f.cp || cpFits(f.cp, e.cp)) && canHave(e.id, f.mv)); if (m.length === 1) return { e: m[0], same: false }; } }
   const free = box.filter(e => !taken.has(e.u) && !(f.mx && e.mx != null && e.mx !== f.mx) /* a Dynamax one is never its normal twin */ && !(f.kg && e.kg && e.id === f.id && !kgLike(f.kg, e.kg))), when = l => { const same = f.cd ? l.filter(e => e.cd === f.cd) : []; return same.length ? same : l.filter(e => !f.cd || !e.cd); };
   if (f.iv) {
     if (!f.id) return {}; const l = free.filter(e => e.iv.join() === all && sh(e) && (e.id === f.id ? !f.cp || f.cp >= e.cp : line(e.id).some(x => x.id === f.id))), c = when(l).sort((a, b) => (b.cp === f.cp) - (a.cp === f.cp) || (b.id === f.id) - (a.id === f.id) || b.cp - a.cp)[0];

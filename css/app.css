@@ -104,11 +104,27 @@ a.chip{text-decoration:none}
 .art img{width:100%;height:100%;object-fit:contain;display:block;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .art.x::after{content:attr(data-n);font:italic 700 17px/1 var(--disp);color:var(--mut)}
 .art.sh{background:radial-gradient(closest-side,#8a3ffcb8,#5b1fa866 58%,#0000)}
+.orb,.sp-hero .art{position:relative}.art img{position:relative;z-index:1}
+/* A Shadow burns purple, a Lucky sits in gold glitter, a purified one glows white, a shiny has its own colours and a sparkle. */
+.tile .art.sh img,.six .art.sh img{filter:drop-shadow(0 0 2px #c79bff) drop-shadow(0 -2px 7px #7a2be2) brightness(.94)}
+.orb.lk,.mons .orb.lk{background:radial-gradient(circle at 24% 26%,#fff 0 2px,#0000 3px),radial-gradient(circle at 78% 34%,#fff 0 1.5px,#0000 2.5px),radial-gradient(circle at 66% 80%,#fff 0 2px,#0000 3px),radial-gradient(circle at 50% 42%,#ffeeb0,#e8ac3a 62%,#b9771c)}
+.orb.pu,.mons .orb.pu{background:radial-gradient(circle at 50% 42%,#fff,#bfe0f7 66%,#8fbfe4)}
+.orb.sy::after,.sp-hero .art.sy::after,.tile .art.sy::after,.six .art.sy::after{content:"";position:absolute;z-index:2;right:-2px;top:-2px;width:20px;height:20px;background:no-repeat center/contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cg fill='%23ffe27a' stroke='%23533400' stroke-width='1.6' stroke-linejoin='round'%3E%3Cpath d='M9 4l2.1 5.400L16.500 11.500l-5.400 2.100L9 19l-2.100-5.400L1.500 11.500l5.400-2.100z'/%3E%3Cpath d='M18.500 2l1.100 2.900 2.900 1.100-2.900 1.100-1.100 2.900-1.100-2.900-2.900-1.100 2.900-1.100z'/%3E%3C/g%3E%3C/svg%3E")}
+.six span{position:relative}.six .art{position:relative}
 .orb{width:52px;height:52px;border-radius:50%;background:var(--s2)}
 .orb.sh{background:radial-gradient(closest-side,#a566ff,#6a2bc0 92%)}
 .sp .orb{margin:-3px 0}
 .sp-hero{position:relative;margin:0 16px 14px;height:196px;border-radius:16px;overflow:hidden;background:linear-gradient(112deg,var(--a) 0 58%,var(--b) 58.3%);display:grid;place-items:center}
 .sp-hero .art{width:184px;height:184px;filter:drop-shadow(0 8px 10px #0004)}
+.sp-hero .art.sy::after{width:38px;height:38px;right:-14px;top:4px}
+.sp-hero.sh{background:radial-gradient(ellipse at 50% 108%,#7b2fe0 0,#3b1680 38%,#1c1040 74%)}.sp-hero.sh .art{background:none}
+.sp-hero.sh .art::before{content:"";position:absolute;inset:-2% -26% -10%;transform-origin:50% 100%;background:radial-gradient(ellipse 15% 40% at 22% 58%,#b673ffe0,#0000 74%),radial-gradient(ellipse 14% 54% at 38% 44%,#9a4dffd9,#0000 74%),radial-gradient(ellipse 15% 58% at 56% 40%,#8b3cf5e0,#0000 74%),radial-gradient(ellipse 14% 48% at 72% 50%,#b673ffd9,#0000 74%),radial-gradient(ellipse 12% 32% at 84% 64%,#9a4dffcc,#0000 74%),radial-gradient(ellipse 52% 34% at 50% 82%,#7b2fe0e6,#0000 76%);filter:blur(7px);animation:burn 2.6s ease-in-out infinite alternate}
+.sp-hero.sh .art img{filter:drop-shadow(0 0 3px #d2afff) drop-shadow(0 -3px 12px #8a3cf7) brightness(.94)}
+.sp-hero.lk{background:radial-gradient(circle at 50% 46%,#fff3c4 0,#f2c04a 36%,#c98620 72%,#8f5910)}
+.sp-hero.lk::before{content:"";position:absolute;inset:0;background:radial-gradient(circle at 8% 22%,rgb(255 246 205/0.5) 0 7px,rgb(255 236 170/0.23) 13px,#0000 15px),radial-gradient(circle at 17% 68%,rgb(255 246 205/0.34) 0 11px,rgb(255 236 170/0.15) 20px,#0000 22px),radial-gradient(circle at 27% 34%,rgb(255 246 205/0.62) 0 4px,rgb(255 236 170/0.28) 8px,#0000 10px),radial-gradient(circle at 31% 86%,rgb(255 246 205/0.45) 0 6px,rgb(255 236 170/0.20) 11px,#0000 13px),radial-gradient(circle at 68% 18%,rgb(255 246 205/0.42) 0 9px,rgb(255 236 170/0.19) 16px,#0000 18px),radial-gradient(circle at 77% 58%,rgb(255 246 205/0.6) 0 5px,rgb(255 236 170/0.27) 9px,#0000 11px),radial-gradient(circle at 84% 30%,rgb(255 246 205/0.32) 0 12px,rgb(255 236 170/0.14) 22px,#0000 24px),radial-gradient(circle at 91% 76%,rgb(255 246 205/0.46) 0 8px,rgb(255 236 170/0.21) 14px,#0000 16px),radial-gradient(circle at 61% 88%,rgb(255 246 205/0.66) 0 4px,rgb(255 236 170/0.30) 7px,#0000 9px),radial-gradient(circle at 45% 10%,rgb(255 246 205/0.5) 0 5px,rgb(255 236 170/0.23) 9px,#0000 11px),radial-gradient(circle at 4% 90%,rgb(255 246 205/0.5) 0 5px,rgb(255 236 170/0.23) 9px,#0000 11px),radial-gradient(circle at 96% 12%,rgb(255 246 205/0.6) 0 4px,rgb(255 236 170/0.27) 7px,#0000 9px);animation:twinkle 3.2s ease-in-out infinite alternate}
+.sp-hero.pu{background:radial-gradient(circle at 50% 46%,#fff 0,#d6ebfb 42%,#9cc8ea)}
+@keyframes burn{from{transform:scaleY(.94) translateY(3%);opacity:.82}to{transform:scaleY(1.07) translateY(-3%);opacity:1}}@keyframes twinkle{from{opacity:.5}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){.sp-hero::before,.sp-hero .art::before{animation:none!important}}
 .rk-l{display:flex;gap:10px;align-items:center;justify-content:flex-end;margin-bottom:9px}.rk-l .orb{order:2}
 .sp .t{flex:1}.sp .t b{display:block;font-weight:700;font-size:16px;line-height:1.2}.sp .t small{font-size:14px;color:var(--mut);display:block;line-height:1.35}
 .sp .v{font-family:var(--disp);font-weight:700;font-size:21px;text-align:right;flex:none}.sp .v small{display:block;font:500 13px/1.2 var(--body);color:var(--mut)}

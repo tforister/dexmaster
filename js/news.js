@@ -1,6 +1,10 @@
 // What's new, shown once after an update. Newest first. go: the screen that has it.
-export const VERSION = '6.0';
+export const VERSION = '6.1';
 export const NEWS = [
+  { v: '6.1', items: [
+    ['A gesture for Max Moves', '“Max small” scrolls three times, down to the Max Moves, then swipes on. You can import just the new phrases next to your old ones.', '#add-guide', 'Add, Scan your whole box'],
+    ['Pictures that match yours', 'Shinies show their real colors, Shadows burn purple and Luckies glitter gold, everywhere your own Pokémon appear.', '#box', 'Box']
+  ] },
   { v: '6.0', items: [
     ['Dynamax and Gigantamax', 'They’re now a group of their own, judged for Max Battles. A normal one never stands in for them, and they’re never on the transfer list.', '#box-max', 'Box, Max Battles'],
     ['The scanner reads the badge', 'Dynamax or Gigantamax, and the level of all three Max Moves when you scroll down to them. Already tagged D&G? That works too.', '#add-scan', 'Add, Scan'],

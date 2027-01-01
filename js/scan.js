@@ -387,6 +387,7 @@ export function settle(o) {
   if (fit.length && fit.length < pool.length) { o.cand = [...fit, ...o.cand.filter(c => !fit.includes(c))]; } if (fit.length === 1 && fit[0].exact && fit[0].name > .5) o.exact = true; return o;
 }
 /* The appraisal's text names the species even when a nickname hides it. Only trusted when it's clearly a Pokémon's name. */
+const vague = o => !o.cand?.some(c => c.name > .6); // the name on the page matches no Pokémon: a nickname, or read while something faded out
 const fitsName = o => solve({ cp: null, hp: null, iv: null, text: o.who }).some(c => c.id === o.cand?.[0]?.id && c.name > .8);
 const whoIs = t => { if (!t) return ''; const c = solve({ cp: null, hp: null, iv: null, text: t }); return c[0]?.name > .85 ? t : ''; };
 const idsOf = r => { const c = (r?.cand || []).filter(x => x.exact || x.name > .6).slice(0, 3); return [...new Set(c.flatMap(x => [x.id]))]; };
@@ -436,7 +437,7 @@ export async function readVideo(file, { onfound, ondrop, onprogress, ondust, onc
   const count = () => past.filter(p => !p.gone).length, one = cv(W * kB, W * kB * v.videoHeight / v.videoWidth), ox = one.getContext('2d', { willReadFrequently: true }), peak = cv(one.width, one.width * .34), tx = peak.getContext('2d', { willReadFrequently: true }); // peak: the strip with the CP, as it was filmed
   const still = () => { if (drawnAt === now) return one; drawnAt = now; ox.imageSmoothingQuality = 'high'; ox.drawImage(v, 0, 0, one.width, one.height); tx.drawImage(one, 0, 0); undotCanvas(one); if (box) { const w = one.width, px = Math.floor(box.x0 * w), py = Math.floor(box.y0 * w), im = ox.getImageData(px, py, Math.ceil((box.x1 - box.x0) * w) + 2, Math.ceil((box.y1 - box.y0) * w) + 2); unband(im, w, box, px, py); ox.putImageData(im, px, py); } return one; };
   const start = (sg, t) => { cur = { sg, t, key: '', id: Symbol(), tries: 0, mvT: 0, seen: 0, kgT: 0, reads: [], eye: newLook(), strips: 0, out: { iv: null, hp: null, cp: null, text: '', cand: [], exact: false, alts: null } }; pend = null; }, swipe = () => { pend ||= {}; prev = null; };
-  const useful = o => o.iv || o.mv || (o.sh !== undefined && o.text);
+  const useful = o => o.iv || o.mv || (o.text && (o.mx || o.xm)) || (o.sh !== undefined && o.text);
   const emit = () => { if (!useful(cur.out)) return; byType(settle(cur.out), cur.types); if (!past.includes(cur)) past.push(cur); twin(); onfound({ ...cur.out, at: cur.t, story: cur.story, ...(cur.gym ? { gym: 1 } : {}) }, cur.id); };
   /* Swiping back shows a Pokémon again, and a page can come before or after its appraisal. */
   function twin() {
@@ -461,7 +462,7 @@ export async function readVideo(file, { onfound, ondrop, onprogress, ondust, onc
       }
       if (hb.y <= W * .8) { // scrolled a little: never the start of a new one
         if (pend) { if (pend.top) start(pend.sg, t); pend = null; } if (!cur) start(sigOf(im.data, hb.y), t); const glide = prev?.y && Math.abs(prev.y - hb.y) < GLIDE; prev = { y: hb.y }; cur.deep = true; if (!glide || cur.gym) continue;
-        if (!cur.out.text && cur.tries < 3) { cur.tries++; const r = await identify(still(), hb.y * kB, null, isLucky(im, hb.y), { reads: cur.reads, eye: cur.eye }); Object.assign(cur.out, r, { exact: false }); cur.out.thumb ||= thumb(one, .6); if (past.includes(cur)) emit(); }
+        if (!cur.out.iv && (!cur.out.text || vague(cur.out)) && cur.tries < 4) { cur.tries++; const r = await identify(still(), hb.y * kB, null, isLucky(im, hb.y), { reads: cur.reads, eye: cur.eye }); Object.assign(cur.out, r, { exact: false }); cur.out.thumb ||= thumb(one, .6); if (past.includes(cur)) emit(); }
         await page(im, hb.y); continue;
       }
       const bars = readBars(im, hint), key = bars?.iv.join() || '', sg = sigOf(im.data, hb.y, !!bars); if (pend) { pend.top = true; pend.sg = sg; }
@@ -484,7 +485,7 @@ export async function readVideo(file, { onfound, ondrop, onprogress, ondust, onc
         if (!cur.mkd) { cur.mkd = 1; const mk = await readMark(big, hb.y * kB, lucky, cur.out.text); if (mk) cur.out.mk = mk; } cur.out.thumb = thumb(big, .6, cur.out.exact ? 160 : 330); await pills(big, hb.y * kB); emit();
       } else if (bars && cur.sg.v && cur.out.exact && cur.out.kg && cur.story) { cur.skip = true; t += step; } // all of it is read: look for the next one
       else if (!bars) {
-        if (!cur.out.iv && (cur.tries < 3 ? !cur.out.text : !cur.out.cp && cur.tries < 7 && cur.seen % 5 === 0)) { cur.tries++; const big = still(), r = await identify(big, hb.y * kB, null, lucky, { reads: cur.reads, eye: cur.eye }); Object.assign(cur.out, r, { exact: false }); if (!cur.mkd) { cur.mkd = 1; const mk = await readMark(big, hb.y * kB, lucky, cur.out.text); if (mk) cur.out.mk = mk; } cur.out.thumb = thumb(big, .6); if (past.includes(cur)) emit(); }
+        if (!cur.out.iv && (cur.tries < 3 ? !cur.out.text || vague(cur.out) : !cur.out.cp && cur.tries < 7 && cur.seen % 5 === 0)) { cur.tries++; const big = still(), r = await identify(big, hb.y * kB, null, lucky, { reads: cur.reads, eye: cur.eye }); Object.assign(cur.out, r, { exact: false }); if (!cur.mkd) { cur.mkd = 1; const mk = await readMark(big, hb.y * kB, lucky, cur.out.text); if (mk) cur.out.mk = mk; } cur.out.thumb = thumb(big, .6); if (past.includes(cur)) emit(); }
         if (!cur.clear) { cur.clear = true; cur.pillT = 0; const n = cur.out.tg?.length; await pills(still(), hb.y * kB); if (past.includes(cur) && cur.out.tg?.length !== n) emit(); } // no tinted appraisal over the tags here
         await page(im, hb.y);
       }

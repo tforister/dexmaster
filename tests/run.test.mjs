@@ -211,6 +211,17 @@ test('Combo gesture: page and attacks, then the reverse, two at a time', () => {
   for (const n of [2, 10]) { const l = GS.strokes('combo', n, 440, 956, GS.PACE.steady); let end = 0; for (const s of l) { assert.ok(s.at >= end, 'in order'); s.pts.forEach(([a, b]) => assert.ok(a > 10 && a < 430 && b > 60 && b < 900)); end = s.at + s.up; } }
   assert.ok(GS.gestureFile({ w: 440, h: 956, only: 'combo' }).includes('<string>Combo one</string>'));
 });
+test('Max gesture: three scrolls and a swipe each, a rest between all of them, and no tap', () => {
+  for (const n of [1, 10, 50]) for (const pace of Object.values(GS.PACE)) { const l = GS.strokes('max', n, 440, 956, pace); assert.equal(l.length, n * 4); let end = 0; l.forEach((s, i) => { const [x0, y0] = s.pts[0], [x1, y1] = s.pts[s.pts.length - 1]; assert.ok(s.at > end + .2, 'a rest before each'); if (i % 4 < 3) assert.ok(y0 - y1 > 250 && Math.abs(x0 - x1) < 2, 'a scroll'); else { assert.ok(x0 - x1 > 250 && Math.abs(y0 - y1) < 2, 'a swipe'); assert.ok(s.at - end > .5, 'the Max Moves rest long enough to be read'); } assert.ok(GS.RESTS.some(([rx, ry]) => Math.hypot(rx * 440 - x1, ry * 956 - y1) < 2), 'the scanner knows where its dot stays'); end = s.at + s.up; }); }
+  const only = GS.gestureFile({ w: 440, h: 956, only: 'max' }); assert.ok(only.includes('<string>Max small</string>') && !only.includes('<string>Scan small</string>'));
+});
+test('a page whose name can’t be read is still known by its weight, but never by weight alone', () => {
+  const box = [{ ...mon('h', 'ho_oh', [15, 14, 12], 40), kg: 314.15, hp: 178 }, { ...mon('r', 'rillaboom', [15, 15, 15], 50), kg: 70.8, hp: 201 }], f = { kg: 314.15, hp: 178, cand: [], mv: ['EXTRASENSORY', 'FIRE_BLAST', undefined], mx: 1, xm: [2, 0, 0] };
+  assert.equal(B.matchScan(f, box).e?.u, 'h'); assert.ok(!B.matchScan({ ...f, hp: 177 }, box).e); assert.ok(!B.matchScan({ ...f, mv: ['RAZOR_LEAF', 'FIRE_BLAST'] }, box).e); assert.ok(!B.matchScan({ ...f, mv: undefined }, box).e); assert.ok(!B.matchScan(f, [box[0], { ...box[0], u: 'h2' }]).e); assert.ok(!B.matchScan({ ...f, cand: [{ id: 'lugia', name: 1 }] }, box).e);
+});
+test('pictures: a shiny gets its own, a form keeps its form', () => {
+  assert.match(D.artUrl('ho_oh', true), /home\/shiny\/250\.png$/); assert.match(D.artUrl('ho_oh'), /home\/250\.png$/); assert.match(D.artUrl('growlithe_hisuian', true), /home\/shiny\/10229\.png$/); assert.match(D.artUrl('mewtwo_shadow', true), /home\/shiny\/150\.png$/);
+});
 test('an update is announced: versions agree, and every link in What’s new goes somewhere', async () => {
   const N = await import('../js/news.js'), pkg = JSON.parse(fs.readFileSync(new URL('package.json', root))), sw = fs.readFileSync(new URL('sw.js', root), 'utf8'); assert.ok(pkg.version.startsWith(N.VERSION)); assert.ok(sw.includes(`dm-v${N.VERSION}`)); assert.equal(N.NEWS[0].v, N.VERSION);
   for (const n of N.NEWS) for (const [t, d, go, at] of n.items) { assert.ok(t && d && at); assert.match(go, /^#(home|ask|battle|box|dex|add|more|raids)(-[\w~]+)?$/); }
