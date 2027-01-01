@@ -85,3 +85,11 @@ export function worth(o) {
 }
 /* Searches that bring up exactly these in the game, as many at a time as one spoken phrase swipes through. */
 export function finds(l, max = 100) { const out = []; for (let i = 0; i < l.length; i += max) { const p = l.slice(i, i + max); out.push({ n: p.length, s: `${[...new Set(p.map(o => sp(o.id).dex))].join(',')}&${[...new Set(p.map(o => 'cp' + o.cp))].join(',')}` }); } return out; }
+/* The next ones to appraise, as one search that brings up nobody else. The game combines every species with every CP in a search, so one
+   that would pull in someone who doesn't need it waits for a later search. wanted: in order, items: the whole list. n is what the game finds. */
+export function pickBatch(wanted, items, max = 100) {
+  const by = new Map(), want = new Set(wanted), dx = o => sp(o.id).dex, D = new Set(), C = new Set(), hits = new Set(), extra = new Set(); for (const o of items) if (o.id && o.cp) { const m = by.get(dx(o)) || by.set(dx(o), new Map()).get(dx(o)); (m.get(o.cp) || m.set(o.cp, []).get(o.cp)).push(o); }
+  const pull = o => { const d = dx(o), out = new Set(), at = (x, c) => by.get(x)?.get(c)?.forEach(z => { if (!hits.has(z) && !extra.has(z)) out.add(z); }); at(d, o.cp); if (!D.has(d)) for (const c of C) at(d, c); if (!C.has(o.cp)) for (const x of D) at(x, o.cp); return out; };
+  for (const strict of [1, 0]) for (const o of wanted) { if (hits.size + extra.size >= max || (!strict && hits.size > Math.min(max, wanted.length) * .6)) break; if (hits.has(o)) continue; const add = pull(o), bad = [...add].filter(z => !want.has(z)), own = bad.every(z => dx(z) === dx(o) && z.cp === o.cp); /* a twin with the same CP can't be left out */ if ((strict && !own) || hits.size + extra.size + add.size > max) continue; add.forEach(z => (want.has(z) ? hits : extra).add(z)); D.add(dx(o)); C.add(o.cp); }
+  return { l: wanted.filter(o => hits.has(o)), n: hits.size + extra.size, extra: extra.size, s: `${[...D].join(',')}&${[...C].map(c => 'cp' + c).join(',')}` };
+}

@@ -20,24 +20,34 @@ export const SIFT = [
 const BITS = Uint8Array.from(all, (_, i) => SIFT.reduce((b, f) => b | (f.ok(i) ? 1 << f.k : 0), 0));
 export const inSift = (k, iv) => !!(BITS[iv[0] * 256 + iv[1] * 16 + iv[2]] >> k & 1);
 
-/* What recordings of the search results prove. reads: what readList gave, items: the list, same: its pairs with the box.
-   The three searches never share a Pokémon, so the ones whose IVs are known say which search a stretch shows, and that it was seen in full.
-   Gives { f: Map item → its new signs, seen: [how many each search found], lost: how many were in stretches that fit no search }. */
-export function sifted(reads, items, same) {
+/* What recordings of the search results prove. reads: what readList gave, items: the list, same: its pairs with the box. force: the search
+   the trainer named. The header says which search it was and how many it found. The Pokémon with known IVs check that: the three searches
+   never share one, so a wrong search can't pass. With everyone it found on the recording, whoever isn't there certainly isn't in it.
+   Gives { f: Map item → its new signs, seen: [how many each search showed], q: [{ of, lo, hi, end }] how far each one got, lost: how many fit no search }. */
+const named = t => /attack/.test(t) && /def/.test(t) ? 2 : /^\D?4\D?$/.test(t) ? 0 : /^\D?3\D?$/.test(t) ? 1 : null;
+export function sifted(reads, items, same, force = null) {
   const key = (id, cp) => sp(id)?.dex + '|' + cp, known = new Map(), open = new Map(), at = (m, k) => m.get(k) || m.set(k, []).get(k), box = new Map(same.map(([o, e]) => [o, e.iv])); for (const o of items) if (o.id && o.cp) { const iv = box.get(o) || o.iv; iv ? at(known, key(o.id, o.cp)).push(iv) : at(open, key(o.id, o.cp)).push(o); }
-  const parts = []; for (const r of reads) { let p = null, low = 0; r.items.forEach((o, i) => { if (!p || r.gaps.some(g => g.at === i) || (o.cp && low && o.cp > low * 1.1 + 5)) { parts.push(p = { l: [], after: p }); low = 0; } p.l.push(o); if (o.cp) low = low ? Math.min(low, o.cp) : o.cp; }); }
+  const parts = []; for (const r of reads) { let p = null, low = 0; r.items.forEach((o, i) => { const g = r.gaps.find(g => g.at === i), up = o.cp && low && o.cp > low * 1.1 + 5; if (!p || g || up) { const h = g || (p ? null : r.head); parts.push(p = { l: [], after: p, of: h?.n || null, say: named((h?.find || '').toLowerCase()) }); low = 0; } p.l.push(o); if (o.cp) low = low ? Math.min(low, o.cp) : o.cp; }); }
   const sure = o => o.id && o.cp && !o.hazy; let lost = 0;
-  for (const p of parts) { const v = [0, 0, 0]; let n = 0; for (const o of p.l) { if (!sure(o) || open.has(key(o.id, o.cp))) continue; const K = known.get(key(o.id, o.cp)); if (!K) continue; const k = SIFT.findIndex(f => K.every(iv => inSift(f.k, iv))); n++; if (k >= 0) v[k]++; } const k = v.indexOf(Math.max(...v)); p.hi = Math.max(...p.l.map(o => o.cp || 0)); p.lo = Math.min(...p.l.map(o => o.cp || 1e5)); p.k = n >= 3 && v[k] >= n * .9 ? k : n ? -1 : null; }
+  for (const p of parts) {
+    const v = [0, 0, 0]; let n = 0; for (const o of p.l) { if (!sure(o) || open.has(key(o.id, o.cp))) continue; const K = known.get(key(o.id, o.cp)); if (!K) continue; const k = SIFT.findIndex(f => K.every(iv => inSift(f.k, iv))); n++; if (k >= 0) v[k]++; }
+    const top = v.indexOf(Math.max(...v)), told = p.say ?? force; p.hi = Math.max(...p.l.map(o => o.cp || 0)); p.lo = Math.min(...p.l.map(o => o.cp || 1e5)); p.k = n >= 3 && v[top] >= n * .9 ? top : told !== null && v[told] >= n * .7 ? told : v[top] === n ? null : -1; if (p.say !== null && p.k !== null && p.say !== p.k) p.of = null; /* misread */ p.whole = p.of !== null && p.l.length === p.of;
+  }
   for (const p of parts) if (p.k === null) { const b = p.after, a = parts.find(x => x.after === p); p.k = b?.k >= 0 && p.hi <= b.lo ? b.k : a?.k >= 0 && a.hi <= p.lo ? a.k : -1; } // too short to tell by itself: it goes on from its neighbour
   const sets = SIFT.map(({ k }) => {
     const P = parts.filter(p => p.k === k), n = new Map(), dim = []; for (const p of P) { const m = new Map(); p.l.forEach((o, i) => { if (sure(o)) { const q = key(o.id, o.cp); m.set(q, (m.get(q) || 0) + 1); } else { const up = p.l.slice(0, i).findLast(x => x.cp)?.cp ?? 1e5, down = p.l.slice(i + 1).find(x => x.cp)?.cp ?? 0; dim.push({ dex: o.hazy ? null : sp(o.id)?.dex || null, hi: o.cp || up, lo: o.cp || down }); } }); for (const [q, c] of m) n.set(q, Math.max(n.get(q) || 0, c)); }
-    let hit = 0, miss = 0; const inside = cp => P.some(p => cp < p.hi && cp > p.lo); for (const [q, K] of known) { const cp = +q.split('|')[1], want = K.filter(iv => inSift(k, iv)).length; if (!want || open.has(q) || !inside(cp)) continue; (n.get(q) || 0) >= want ? hit++ : miss++; } return { k, P, n, dim, inside, full: miss <= 1 + (hit + miss) * .03 };
+    let hit = 0, miss = 0; const inside = cp => P.some(p => p.whole || (cp < p.hi && cp > p.lo)); for (const [q, K] of known) { const cp = +q.split('|')[1], want = K.filter(iv => inSift(k, iv)).length; if (!want || open.has(q) || !inside(cp)) continue; (n.get(q) || 0) >= want ? hit++ : miss++; } return { k, P, n, dim, inside, full: miss <= 1 + (hit + miss) * .03 };
   });
   for (const p of parts) if (p.k < 0) lost += p.l.length; const f = new Map();
   for (const [q, l] of open) { const [dex, cp] = q.split('|').map(Number), s = SIFT.map(() => '0'); for (const { k, n, dim, inside, full } of sets) { const mine = (n.get(q) || 0) - (known.get(q) || []).filter(iv => inSift(k, iv)).length; if (n.has(q) && mine === l.length) s[k] = '1'; else if (full && mine <= 0 && inside(cp) && !dim.some(d => cp <= d.hi && cp >= d.lo && (d.dex === null || d.dex === dex))) s[k] = '2'; } const one = s.indexOf('1'); if (one >= 0) { if (s.lastIndexOf('1') !== one) continue; s.forEach((_, i) => { if (i !== one) s[i] = '2'; }); } if (s.some(c => c !== '0')) for (const o of l) f.set(o, s.map((c, i) => c !== '0' ? c : o.f?.[i] || '0').join('')); }
-  return { f, seen: sets.map(x => x.P.reduce((n, p) => n + p.l.length, 0)), lost };
+  const q = sets.map(({ P }) => { if (!P.length) return null; const l = P.slice().sort((a, b) => b.hi - a.hi); let lo = l[0].lo; for (const p of l) if (p.hi >= lo * .97 - 5) lo = Math.min(lo, p.lo); return { of: Math.max(0, ...P.map(p => p.of || 0)) || null, hi: l[0].hi, lo, end: P.some(p => p.whole) }; });
+  return { f, q, seen: sets.map(x => x.P.reduce((n, p) => n + p.l.length, 0)), lost };
 }
-export const siftDone = items => SIFT.map(({ k }) => items.some(o => +o.f?.[k] > 0));
+/* How far each search is. was: what earlier recordings got to, from the list. */
+export const siftMore = (was, now) => SIFT.map(({ k }) => { const a = was?.[k], b = now[k]; return !a || !b ? b || a || null : { of: b.of || a.of, hi: Math.max(a.hi, b.hi), lo: b.hi >= a.lo * .97 - 5 ? Math.min(a.lo, b.lo) : a.lo, end: a.end || b.end }; });
+export function siftNow(items, same, q) {
+  const iv = new Map(same.map(([o, e]) => [o, e.iv])); return SIFT.map(({ k }) => { const in1 = o => { const v = iv.get(o) || o.iv; return v ? inSift(k, v) : o.f?.[k] === '1'; }, have = items.filter(in1).length, low = Math.min(...items.filter(o => o.cp && in1(o)).map(o => o.cp)), x = q?.[k], of = x?.of || null; return { have, of, lo: x?.lo ?? null, done: x ? !!x.end || (of ? have >= of * .95 : x.lo <= low) /* without the game's count, the lowest one that's known to be in it has to be reached */ : items.some(o => o.f?.[k] === '1') }; });
+}
 
 /* ---------- what it could be ---------- */
 const memo = new Map(), CAP = { L: 500, G: 1500, U: 2500, M: 10000 };

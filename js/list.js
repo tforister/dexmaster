@@ -1,7 +1,7 @@
 // Reads the game's storage list from a screen recording: every Pokémon's look, CP, markers and the numbers in its name.
 // Everything is measured from the green HP bar under each name, in pixels of a picture 660 wide. Nothing is uploaded.
 import { DB, sp, bare } from './db.js';
-import { engine, crop, dark } from './scan.js';
+import { engine, crop, dark, readBars } from './scan.js';
 export const LW = 660, PITCH = .36 * LW, COLS = [.1839, .5, .8161], BARS = [.193, .5, .807], HEAD = .43 * LW;
 const SIZE = .1875 * LW, UP = .1611 * LW, N = 12, ONE = N * N * 2, FINE = 64, DOTS = 40;
 
@@ -154,22 +154,28 @@ export function mend(items, cuts) {
   items.forEach(o => { delete o.part; }); return items;
 }
 /* Reads a whole recording. Gives { items, gaps, total, t, end }: items in the order of the list. */
+/* With a search active the header shows its text and how many it found: “🔍(627)”. find is the text, n the number. */
+export const asHeader = (text, num) => { const m = /\(\s*(\d{1,4})\s*\)/.exec(num.replace(/[lI|](?=\d)/g, '')), t = text.replace(/\s/g, '').replace(/^[^\w(]+/, '').replace(/[|)\]}]+$/, ''); return { n: m ? +m[1] : null, find: t.toLowerCase() === 'search' ? '' : t.slice(0, 60) }; };
+/* One recording. gaps says where the list couldn't be followed, each with the header of the stretch that starts there; head belongs to the first.
+   pages: it mostly shows appraisals, so it belongs to the scanner. */
 export async function readList(file, { onprogress, stopped = () => false } = {}) {
   const B = await looks(), v = document.createElement('video'), url = URL.createObjectURL(file); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = url;
   await new Promise((ok, no) => { v.onloadeddata = ok; v.onerror = () => no(new Error('This recording could not be opened in the browser.')); v.load(); });
   const seek = t => new Promise(ok => { const d = setTimeout(ok, 3000); v.onseeked = () => { clearTimeout(d); ok(); }; v.currentTime = t; }), end = v.duration, VW = v.videoWidth, k = VW / LW, H = Math.round(v.videoHeight / k), mk = (w, h) => { const c = document.createElement('canvas'); c.width = Math.round(w); c.height = Math.round(h); return c; }, c = mk(LW, H), x = c.getContext('2d', { willReadFrequently: true }), sh = Math.round(VW * .09), s = mk(VW, sh), sx = s.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high';
-  const R = new Rows(), items = [], where = [], totals = new Map(); let read = 0, t = 0, step = .3, none = 0, tries = 0, blank = -1;
+  const R = new Rows(), items = [], where = [], totals = new Map(); let read = 0, t = 0, step = .3, none = 0, tries = 0, blank = -1, bars = 0, pages = false; const heads = new Map(); /* row a stretch starts at → its header */
   const grab = y => { const top = Math.round(y * k - VW * .085); sx.drawImage(v, 0, top, VW, sh, 0, 0, VW, sh); return { strip: sx.getImageData(0, 0, VW, sh), base: y * k - top }; };
-  const finish = async to => { for (; read < to; read++) { const q = R.seq[read]; if (R.gaps.some(g => g.at === read)) where.push({ at: items.length, t: q.views[0]?.t || 0 }); for (let i = 0; i < 3; i++) { const o = await settle(q, i, B); if (o) items.push(o); } q.views = []; q.done = 1; } };
+  const finish = async to => { for (; read < to; read++) { const q = R.seq[read]; if (R.gaps.some(g => g.at === read)) where.push({ at: items.length, t: q.views[0]?.t || 0, ...said(read) }); for (let i = 0; i < 3; i++) { const o = await settle(q, i, B); if (o) items.push(o); } q.views = []; q.done = 1; } };
   const count = async () => { const top = mk(VW * .3, VW * .05), w = top.getContext('2d'); w.drawImage(v, VW * .35, VW * .203, VW * .3, VW * .05, 0, 0, top.width, top.height); const m = (await (await engine()).num(crop(top, 0, 0, top.width, top.height, (r, g, b) => .3 * r + .59 * g + .11 * b < 160 ? 0 : 255, 70))).match(/(\d{1,5})\s*\/\s*(\d{3,5})/); if (m && +m[1] <= +m[2]) totals.set(+m[1], (totals.get(+m[1]) || 0) + 1); };
+  const strip = async (fx, fy, fw, fh, th) => { const q = mk(VW * fw, VW * fh); q.getContext('2d').drawImage(v, VW * fx, VW * fy, VW * fw, VW * fh, 0, 0, q.width, q.height); return (await engine()).word(crop(q, 0, 0, q.width, q.height, (r, g, b) => .3 * r + .59 * g + .11 * b < th ? 0 : 255, 70)); }, said = k => { const h = heads.get(k); return h ? { n: h.n, find: h.find } : null; }, header = async i => asHeader(await strip(.245, .348, .6, .06, i % 2 ? 190 : 170), i % 2 ? await strip(.45, .2, .2, .055, 190) : await strip(.36, .203, .28, .05, 170));
   try {
     while (t < end - .01 && !stopped()) {
-      await seek(t); x.drawImage(v, 0, 0, LW, H); const was = R.t, im = x.getImageData(0, 0, LW, H); let r = R.feed(im, t, grab);
+      await seek(t); x.drawImage(v, 0, 0, LW, H); const was = R.t, im = x.getImageData(0, 0, LW, H); if (readBars(im)) { blank = t; t += .4; if (++bars > 9) { pages = true; break; } continue; } /* an open appraisal */ let r = R.feed(im, t, grab);
       if (r === 'finer' && was !== null) { const lo = Math.max(was, blank); if (blank > was && t - blank < .05) { R.t = t; r = R.feed(im, t, grab); } /* the list was off the screen just before, so there's no moment in between to look at */ else { t = lo + Math.max((t - lo) / 2, .017); continue; } }
       if (r === 'none') { blank = t; if (!R.seq.length && ++none > 40 && t > 20) break; t += .4; continue; }
-      if (tries < 15 && (totals.size < 1 || (R.seq.length > 30 && [...totals.values()].reduce((a, b) => a + b, 0) < 3)) && ++tries) await count().catch(() => { });
+      if (tries < 15 && heads.get(R.first)?.n == null && (totals.size < 1 || (R.seq.length > 30 && [...totals.values()].reduce((a, b) => a + b, 0) < 3)) && ++tries) await count().catch(() => { });
+      bars = 0; const hd = heads.get(R.first) || {}; if ((hd.tries || 0) < 8 && hd.n == null && !totals.size) { const z = await header(hd.tries || 0).catch(() => ({})); heads.set(R.first, { tries: (hd.tries || 0) + 1, n: z.n != null && hd.seen?.includes(z.n) ? z.n : null, seen: [...(hd.seen || []), z.n], find: z.find || hd.find || '' }); } // the number counts once two looks agree
       await finish(Math.max(read, Math.min(R.seq.length - 7, R.seq.length))); step = Math.min(.7, Math.max(.1, was === null ? .2 : (t - was) * .7 / Math.max(.12, R.moved || 0))); onprogress?.({ p: t / end, n: R.seq.length * 3, last: items.slice(-8), t, total: [...totals].sort((a, b) => b[1] - a[1])[0]?.[0] }); t += step;
     }
-    await finish(R.seq.length); return { items: mend(items, where.map(g => g.at)), gaps: where, total: [...totals].sort((a, b) => b[1] - a[1])[0]?.[0] || null, t: Math.min(t, end), end, whole: t >= end - .01 };
+    await finish(R.seq.length); return { items: mend(items, where.map(g => g.at)), gaps: where, head: said(0), pages, total: [...totals].sort((a, b) => b[1] - a[1])[0]?.[0] || null, t: Math.min(t, end), end, whole: t >= end - .01 };
   } finally { v.removeAttribute('src'); v.load(); URL.revokeObjectURL(url); c.width = c.height = s.width = s.height = 0; }
 }

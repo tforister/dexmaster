@@ -49,6 +49,8 @@ async function images(fs) {
   if (busy || !fs.length) return; begin(); busy = { p: 0, text: '' }; const b = busy; showFound();
   try { await awake(async () => { for (let i = 0; i < fs.length && !b.stop; i++) { b.p = i / fs.length; b.text = `Screenshot ${i + 1} of ${fs.length}`; prog(); try { const r = await scan.readFile(fs[i], { tags: tagNames() }); if (r.dust) dust(r.dust); if (r.candy && r.cand[0]) jar(candyKey(r.cand[0].id), r.candy); put(r); } catch (e) { put({ iv: null, cand: [], err: e.message || 'Could not open this image.' }); } } }); } finally { bank(true); end(); }
 }
+/* A recording of appraisals that was handed to the list reader: read it here instead. */
+export function readPages(files) { mode = 'scan'; if (location.hash === '#add-scan') body(); else location.hash = '#add-scan'; setTimeout(() => pickVideos(files), 120); }
 function pickVideos(l) {
   l.sort((a, b) => (a.lastModified || 0) - (b.lastModified || 0) || a.name.localeCompare(b.name)); const s = store.scan, part = s?.t > 3 && l.find(f => s.name === f.name && s.size === f.size), go = from => { queue = l; videos(part && from ? { f: part, t: from } : null); };
   if (part) return sheet('Carry on?', `<div class="pad" style="display:grid;gap:10px"><p>You stopped partway through this recording.${run?.n ? ` The ${n0(run.n)} it read are kept.` : ''}</p><button class="btn pri" id="c">Carry on from ${Math.floor(s.t / 60)}:${String(Math.floor(s.t % 60)).padStart(2, '0')}</button><button class="btn" id="n">Start it again</button></div>`, x => { $('#c', x.el).onclick = () => { x.close(); go(Math.max(0, s.t - 6)); }; $('#n', x.el).onclick = () => { x.close(); go(0); }; });
@@ -64,7 +66,7 @@ async function video(f, from, head) {
   try {
     await scan.readVideo(f, { from, stopped: () => b.stop, ondust: dust, oncandy: jar, tags: tagNames(), ondrop: id => { const u = ids.get(id); ids.delete(id); if (![...ids.values()].includes(u)) { found = found.filter(x => x.u !== u); run.n--; } }, onfound: (r, id) => put(r, id), onprogress: (p, c, t) => {
       t0 ??= p; b.p = p; store.scan.t = t; const T = Date.now(); if (T - drawn > 400) { drawn = T; const left = p - t0 > .02 ? (T - T0) / (p - t0) * (1 - p) / 6e4 : null; b.text = `${head}${Math.round(p * 100)}%${left === null ? '' : left < 1 ? ', under a minute left' : `, about ${Math.ceil(left)} min left`}`; prog(); } if (T - saved > 8000) { saved = T; bank(); save(); } } });
-    if (!b.stop) { store.scan.t = 0; if (run.n === had) toast('No Pokémon pages found in that recording'); }
+    if (!b.stop) { store.scan.t = 0; if (run.n === had) toast('No Pokémon pages found. A recording of your list goes under Whole list.'); }
   } catch (e) { toast(e.message || 'That recording could not be read'); } finally { bank(true); ids.clear(); save(); }
 }
 function end() { busy = null; if (run) { run.done = 1; run.want = +want || 0; } if (run && !run.n && !found.length) run = null; prog(); save(); showFound(); $('#fo', root)?.scrollIntoView({ block: 'start' }); }
