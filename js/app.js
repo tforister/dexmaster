@@ -1,7 +1,7 @@
 import { init, DB, load, rotationsNow } from './db.js';
 import { $, $$, esc, closeAll, toast, sheet } from './ui.js';
 import { VERSION, NEWS } from './news.js';
-import { store } from './store.js';
+import { store } from './store.js'; import { watch } from './backup.js'; import { evalSoon } from './views/box.js';
 import home from './views/home.js'; import battle from './views/battle.js'; import meta from './views/meta.js'; import add from './views/add.js'; import box from './views/box.js'; import ask from './views/ask.js'; import more from './views/more.js';
 const V = { home, battle, meta, add, ask, box, more };
 const view = $('#view'); let cur;
@@ -14,10 +14,11 @@ function route() {
   Promise.resolve(cur.show(view, rest.join('-'))).then(() => $('meta[name=theme-color]').content = getComputedStyle(document.documentElement).getPropertyValue('--lg').trim()).catch(fail);
 }
 function fail(e) { console.error(e); view.innerHTML = `<div class="empty" style="padding-top:26vh"><h3>This screen didn’t load</h3><p>${esc(e.message || e)}</p><button class="btn pri" onclick="location.reload()">Try again</button></div>`; }
-store.onfull = () => toast('This browser is out of storage. Export a backup from Tools.');
+watch(); store.onfull = () => toast('This browser is out of storage. Save a backup from Tools.');
 init().then(() => {
   DB.candy = store.candy;
   addEventListener('hashchange', route); route(); if (!store.settings.seen && !store.box.length && !store.mem.length) { store.settings.seen = VERSION; store.save('settings'); } setTimeout(() => { if (!location.hash || location.hash === '#home') whatsNew(); }, 900);
+  if (store.box.length) setTimeout(() => evalSoon(), 300); // ready before Box or Battle is opened
   // Save this week's and next week's formats for offline use, one at a time, once the first screen is up.
   setTimeout(async () => { const { cur, next } = rotationsNow(), f = new Set([cur, next[0]].filter(Boolean).flatMap(r => r.formats).filter(x => DB.formats.has(x))); for (const x of [...[...f].map(i => `formats/${i}.json`), 'raids.json', 'events.json', 'rocket.json', 'guide.json', 'guide-notes.json', 'field.json']) await load(x).catch(() => { }); }, 5000);
 }).catch(fail);

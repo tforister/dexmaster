@@ -1,0 +1,135 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//DexMaster//Events//EN
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+X-WR-CALNAME:Pokémon GO big days
+REFRESH-INTERVAL;VALUE=DURATION:PT12H
+X-PUBLISHED-TTL:PT12H
+BEGIN:VEVENT
+UID:january-communitydayclassic2027@dexmaster
+DTSTAMP:20270101T000000Z
+DTSTART:20270102T140000
+DTEND:20270102T170000
+SUMMARY:Treecko Community Day Classic
+DESCRIPTION:Featured: Treecko. Bonuses: Increased Spawns\, 3x Catch XP\, 
+ 3-hour Incense\, 1-hour Lures
+URL:https://leekduck.com/events/january-communitydayclassic2027/
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Treecko Community Day Classic
+TRIGGER:-PT30M
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:froslass-super-mega-raid-day-2027@dexmaster
+DTSTAMP:20270101T000000Z
+DTSTART:20270109T140000
+DTEND:20270109T170000
+SUMMARY:Froslass Super Mega Raid Day
+URL:https://leekduck.com/events/froslass-super-mega-raid-day-2027/
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Froslass Super Mega Raid Day
+TRIGGER:-PT30M
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:january-communityday2027@dexmaster
+DTSTAMP:20270101T000000Z
+DTSTART:20270116T140000
+DTEND:20270116T170000
+SUMMARY:Charcadet Community Day
+DESCRIPTION:Featured: Charcadet. Bonuses: Increased Spawns\, 3x Catch Sta
+ rdust\, 2x Catch Candy\, 2x Chance for Trainers level 31 and up to recei
+ ve Candy XL from catching Pokémon\, 3-hour Incense\, 1-hour Lures\, One
+  additional Special Trade for a maximum of two for the day\, 50% less St
+ ardust for trades
+URL:https://leekduck.com/events/january-communityday2027/
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Charcadet Community Day
+TRIGGER:-PT30M
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:gigantamax-inteleon-max-battle-day-makeup@dexmaster
+DTSTAMP:20270101T000000Z
+DTSTART:20270117T140000
+DTEND:20270117T170000
+SUMMARY:[Makeup] Gigantamax Inteleon Max Battle Day
+URL:https://leekduck.com/events/gigantamax-inteleon-max-battle-day-makeup
+ /
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:[Makeup] Gigantamax Inteleon Max Battle Day
+TRIGGER:-PT30M
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:gigantamax-toxtricity-max-battle-day-2027@dexmaster
+DTSTAMP:20270101T000000Z
+DTSTART:20270123T140000
+DTEND:20270123T170000
+SUMMARY:Gigantamax Toxtricity Max Battle Day
+URL:https://leekduck.com/events/gigantamax-toxtricity-max-battle-day-2027
+ /
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Gigantamax Toxtricity Max Battle Day
+TRIGGER:-PT30M
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:super-mega-raid-day-january-30-2027@dexmaster
+DTSTAMP:20270101T000000Z
+DTSTART:20270130T140000
+DTEND:20270130T170000
+SUMMARY:Super Mega Raid Day
+URL:https://leekduck.com/events/super-mega-raid-day-january-30-2027/
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Super Mega Raid Day
+TRIGGER:-PT30M
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:february-communityday2027@dexmaster
+DTSTAMP:20270101T000000Z
+DTSTART:20270206T140000
+DTEND:20270206T170000
+SUMMARY:February Community Day
+URL:https://leekduck.com/events/february-communityday2027/
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:February Community Day
+TRIGGER:-PT30M
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:raid-day-february-2027@dexmaster
+DTSTAMP:20270101T000000Z
+DTSTART:20270213T140000
+DTEND:20270213T170000
+SUMMARY:Raid Day
+URL:https://leekduck.com/events/raid-day-february-2027/
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Raid Day
+TRIGGER:-PT30M
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:pokemon-go-tour-alola-global-2027@dexmaster
+DTSTAMP:20270101T000000Z
+DTSTART:20270227T100000
+DTEND:20270228T180000
+SUMMARY:Pokémon GO Tour: Alola - Global 2027
+URL:https://leekduck.com/events/pokemon-go-tour-alola-global-2027/
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Pokémon GO Tour: Alola - Global 2027
+TRIGGER:-PT30M
+END:VALARM
+END:VEVENT
+END:VCALENDAR

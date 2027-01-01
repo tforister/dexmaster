@@ -61,10 +61,13 @@ function table(b, cap, max) {
 }
 const product = (b, iv, lvl) => { const m = cpmAt(lvl); return (b.atk + iv[0]) * m * (b.def + iv[1]) * m * Math.max(10, Math.floor((b.hp + iv[2]) * m)); };
 /* PvP IV rank: 1 is best of 4,096. pct is stat product compared with rank 1. */
+/* The box is valued again after every change, mostly with the same questions, so the answers are kept. */
+const known = new Map();
 export function ivRank(b, iv, cap, max = 50) {
+  const k = `${b.atk},${b.def},${b.hp},${iv},${cap},${max}`, old = known.get(k); if (old) return { ...old };
   const level = bestLevel(b, iv, cap, max), { prod, best } = table(b, cap, max), v = product(b, iv, level);
   let n = 1; for (let i = 0; i < 4096; i++) if (prod[i] > v) n++;
-  return { rank: n, pct: v / best * 100, level, cp: cpAt(b, iv, level) };
+  const r = { rank: n, pct: v / best * 100, level, cp: cpAt(b, iv, level) }; if (known.size > 8e4) known.clear(); known.set(k, r); return { ...r };
 }
 /* The same rank the way Poké Genie shows it: the share of all 4,096 IV spreads that aren't better. Rank 226 is 94.5%. */
 export const beats = rank => Math.round((1 - (rank - 1) / 4096) * 1e4) / 100;

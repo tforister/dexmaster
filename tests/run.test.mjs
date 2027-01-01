@@ -222,6 +222,53 @@ test('a page whose name can’t be read is still known by its weight, but never 
 test('pictures: a shiny gets its own, a form keeps its form', () => {
   assert.match(D.artUrl('ho_oh', true), /home\/shiny\/250\.png$/); assert.match(D.artUrl('ho_oh'), /home\/250\.png$/); assert.match(D.artUrl('growlithe_hisuian', true), /home\/shiny\/10229\.png$/); assert.match(D.artUrl('mewtwo_shadow', true), /home\/shiny\/150\.png$/);
 });
+/* A pretend GitHub: one private repo with one file and its history. */
+function fakeGitHub({ isPrivate = true, write = true, repo = true, files = [] } = {}) {
+  const g = { files, calls: [], fail: null, sent: [] }, res = (status, body, raw) => ({ ok: status < 300, status, headers: { get: () => null }, json: async () => body, arrayBuffer: async () => raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length) });
+  g.fetch = async (url, o = {}) => {
+    const u = new URL(url), m = o.method || 'GET', p = u.pathname; g.calls.push(m + ' ' + p); g.sent.push(o.body || ''); assert.equal(u.host, 'api.github.com', 'the key goes nowhere else'); assert.match(o.headers.Authorization, /^Bearer github_pat_/); if (g.fail === 'offline') throw new TypeError('offline'); if (g.fail) return res(g.fail, {});
+    if (p === '/user') return res(200, { login: 'ash' }); if (!repo) return res(404, {}); if (p === '/repos/ash/dexmaster-backup') return res(200, { full_name: 'ash/dexmaster-backup', private: isPrivate });
+    if (p.endsWith('/commits')) return files.length ? res(200, [...files].reverse().slice(0, +u.searchParams.get('per_page')).map(f => ({ sha: 'c' + f.sha, commit: { message: f.message, committer: { date: f.date } } }))) : res(409, {});
+    if (p.endsWith('/contents/box.json.gz')) {
+      if (m === 'PUT') { if (!write) return res(403, {}); const b = JSON.parse(o.body), last = files.at(-1); if (last && b.sha !== last.sha) return res(b.sha ? 409 : 422, {}); const f = { sha: 's' + (files.length + 1), message: b.message, date: new Date(1.8e12 + files.length * 1e6).toISOString(), bytes: Uint8Array.from(Buffer.from(b.content, 'base64')) }; files.push(f); return res(201, { content: { sha: f.sha } }); }
+      const ref = u.searchParams.get('ref'), f = ref ? files.find(x => 'c' + x.sha === ref) : files.at(-1); return f ? res(200, { sha: f.sha }, f.bytes) : res(404, {});
+    } return res(404, {});
+  }; return g;
+}
+const KEY = 'github_pat_' + 'A1b2'.repeat(12);
+test('GitHub backup: saves, keeps history, restores, and never lets a shrunken box replace a good copy', async () => {
+  const K = await import('../js/backup.js'), { store } = await import('../js/store.js'), real = globalThis.fetch, g = fakeGitHub(); globalThis.fetch = g.fetch; try {
+    store.ai.key = 'sk-ant-secret'; store.ai.gkey = 'AIza-secret'; store.box = Array.from({ length: 40 }, (_, i) => mon('b' + i, 'garchomp', [i % 16, 3, 4], 20)); await assert.rejects(K.connect('sk-ant-123'), /github_pat_/); assert.equal(await K.connect(' ' + KEY + '\n'), null); assert.ok(K.on());
+    assert.equal(await K.backupNow(), 'done'); assert.equal(await K.backupNow(), 'same'); store.settings.lastFmt = 'x'; assert.equal(await K.backupNow(), 'same', 'looking around is no change'); assert.match(g.files[0].message, /^40 Pokémon/);
+    const t = await K.unpack(g.files[0].bytes); assert.ok(!/secret|github_pat_/.test(t), 'no keys in a backup'); assert.equal(JSON.parse(t).box.length, 40); assert.ok(!store.backup().includes('github_pat_'));
+    store.box[0].cp += 9; assert.equal(await K.backupNow(), 'done'); assert.equal(g.files.length, 2);
+    g.files.push({ ...g.files[1], sha: 'else' }); store.box[0].cp += 9; assert.equal(await K.backupNow(), 'done', 'saved from another phone in between'); assert.equal(g.files.length, 4);
+    const box = store.box; store.box = []; assert.equal(await K.backupNow(), 'held'); assert.equal(g.files.length, 4); assert.equal(K.need(), 'held');
+    const l = await K.versions(); assert.equal(l.length, 4); assert.equal(l[0].n, 40); const v = await K.fetchVersion(l[3].ref); assert.equal(v.n, 40); store.restore(v.text); K.restored(); assert.equal(store.box.length, 40); assert.equal(store.box[0].cp, box[0].cp - 18); assert.equal(K.need(), null); assert.equal(await K.backupNow(), 'done');
+    store.box = store.box.slice(0, 5); assert.equal(await K.backupNow(), 'held'); assert.equal(await K.backupNow(true), 'done', 'when the trainer says so'); assert.equal(g.files.length, 6);
+  } finally { globalThis.fetch = real; K.disconnect(); store.box = []; store.ai.key = store.ai.gkey = ''; }
+});
+test('GitHub backup: every kind of trouble is said plainly, and nothing is lost', async () => {
+  const K = await import('../js/backup.js'), { store } = await import('../js/store.js'), real = globalThis.fetch, use = o => { const g = fakeGitHub(o); globalThis.fetch = g.fetch; return g; }; try {
+    store.box = Array.from({ length: 30 }, (_, i) => mon('t' + i, 'pidgey', [1, 2, i % 16], 10)); use({ repo: false }); await assert.rejects(K.connect(KEY), /pick it under Only select repositories/); use({ isPrivate: false }); await assert.rejects(K.connect(KEY), /public/); assert.ok(!K.on());
+    use({ write: false }); await K.connect(KEY); await assert.rejects(K.backupNow(), /Read and write/); K.disconnect();
+    const g = use(); await K.connect(KEY); await K.backupNow(); store.box[0].cp++; g.fail = 'offline'; await assert.rejects(K.backupNow(), /No connection/); assert.equal(K.cloud.err, '', 'being offline is no alarm'); g.fail = 401; await assert.rejects(K.backupNow(), /expired/); assert.equal(K.need(), null, 'one miss is no alarm either'); assert.equal(K.need(Date.now() + 864e5), 'bad'); g.fail = 502; await assert.rejects(K.backupNow(), /Try again later/);
+    g.fail = null; assert.equal(await K.backupNow(), 'done'); assert.equal(K.cloud.err, ''); assert.equal(K.need(), null); assert.equal(K.need(Date.now() + 351 * 864e5), 'old');
+    K.disconnect(); assert.equal(K.need(), 'never'); Object.assign(store.settings, { lastBackup: Date.now() - 8 * 864e5, lastSum: 'old' }); assert.equal(K.need(), 'stale'); store.settings.lastSum = K.mark(); assert.equal(K.need(), null); store.settings.lastBackup = 0; store.settings.bkLater = Date.now() + 1e6; assert.equal(K.need(), null);
+  } finally { globalThis.fetch = real; K.disconnect(); store.box = []; store.settings.lastBackup = 0; delete store.settings.bkLater; delete store.settings.lastSum; }
+});
+test('the box is valued in small steps with exactly the same answer', async () => {
+  const { steps } = await import('../js/keep.js'), box = randomBox(77, 400), a = B.evaluate(box), g = steps(box); let r, n = 0; do { r = g.next(); n++; } while (!r.done); const flat = x => JSON.stringify([...x.res].map(([u, v]) => [u, v.v, v.why])); assert.equal(flat(r.value), flat(a)); assert.ok(n > 5, 'several small steps');
+});
+test('searches: each finds only what it should, and all of it', () => {
+  for (const seed of [3, 8, 21]) { const box = randomBox(seed, 500), pick = box.filter((_, i) => i % 3 === 0), ids = new Set(pick.map(e => e.u)), { batches, twins } = B.safeBatches(pick, box, 20), left = new Set(pick.map(e => e.u)); for (const e of twins) { left.delete(e.u); assert.ok(box.some(o => !ids.has(o.u) && D.sp(o.id).dex === D.sp(e.id).dex && o.cp === e.cp && o.hp === e.hp)); }
+    for (const b of batches) { const [d, c, h] = b.s.split('&').map(q => new Set(q.split(',').map(x => x.replace(/^(cp|hp)/, '')))), hit = box.filter(o => d.has(String(D.sp(o.id).dex)) && c.has(String(o.cp)) && h.has(String(o.hp))); assert.ok(b.n <= 20 && hit.length >= b.n); for (const o of hit) { assert.ok(ids.has(o.u), 'never one you keep'); left.delete(o.u); } } assert.equal(left.size, 0); }
+});
+test('calendar: valid, in local time, and no alert at dawn', async () => {
+  const { feeds, fold } = await import('../scripts/calendar.mjs'), ev = [{ name: 'Testmon Community Day, with a comma; and more', type: 'community-day', start: '2027-03-06T14:00:00', end: '2027-03-06T17:00:00', link: 'https://leekduck.com/events/test-cd/', about: 'é'.repeat(90) }, { name: 'Max Monday', type: 'max-mondays', start: '2027-03-08T06:00:00', end: '2027-03-08T21:00:00', link: 'https://leekduck.com/events/mm/' }, { name: 'Far away', type: 'pokemon-go-tour', start: '2027-03-06T14:00:00Z', end: '2027-03-06T17:00:00Z' }, { name: 'Season', type: 'season', start: '2027-03-01T10:00:00', end: '2027-06-01T10:00:00' }], f = feeds([...ev, ev[0]]), b = f['calendar-big.ics'], w = f['calendar-weekly.ics'];
+  assert.equal(b.match(/BEGIN:VEVENT/g).length, 1); assert.ok(b.includes('DTSTART:20270306T140000\r\n') && b.includes('TRIGGER:-PT30M') && b.includes('UID:test-cd@dexmaster') && b.includes('Day\\, with a comma\\; and')); assert.ok(w.includes('TRIGGER:PT180M')); for (const l of (b + w).split('\r\n')) assert.ok(Buffer.byteLength(l) <= 75); assert.equal(fold('x'.repeat(200)).replace(/\r\n /g, ''), 'x'.repeat(200));
+  for (const x of ['calendar-big.ics', 'calendar-weekly.ics']) assert.match(fs.readFileSync(new URL('data/' + x, root), 'utf8'), /^BEGIN:VCALENDAR\r\n[\s\S]*END:VCALENDAR\r\n$/);
+});
 test('an update is announced: versions agree, and every link in What’s new goes somewhere', async () => {
   const N = await import('../js/news.js'), pkg = JSON.parse(fs.readFileSync(new URL('package.json', root))), sw = fs.readFileSync(new URL('sw.js', root), 'utf8'); assert.ok(pkg.version.startsWith(N.VERSION)); assert.ok(sw.includes(`dm-v${N.VERSION}`)); assert.equal(N.NEWS[0].v, N.VERSION);
   for (const n of N.NEWS) for (const [t, d, go, at] of n.items) { assert.ok(t && d && at); assert.match(go, /^#(home|ask|battle|box|dex|add|more|raids)(-[\w~]+)?$/); }

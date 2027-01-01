@@ -1,6 +1,12 @@
 // What's new, shown once after an update. Newest first. go: the screen that has it.
-export const VERSION = '6.1';
+export const VERSION = '6.2';
 export const NEWS = [
+  { v: '6.2', items: [
+    ['Your box backs up by itself', 'Free, to a private GitHub repo only you can open. Set it up once in about two minutes, and go back to any older copy.', '#more-settings', 'Tools, Settings and backup'],
+    ['One tap to iCloud Drive', 'Save a backup file whenever you like. Home reminds you when it’s been a while.', '#more-settings', 'Tools, Settings and backup'],
+    ['No more freezing', 'Home, Box and Tag helper stay smooth, even with thousands of Pokémon.', '#box', 'Box'],
+    ['Events in your iPhone calendar', 'Subscribe once to Community Days, Raid Hours and more, with an alert before each one.', '#more-events', 'Tools, Events']
+  ] },
   { v: '6.1', items: [
     ['A gesture for Max Moves', '“Max small” scrolls three times, down to the Max Moves, then swipes on. You can import just the new phrases next to your old ones.', '#add-guide', 'Add, Scan your whole box'],
     ['Pictures that match yours', 'Shinies show their real colors, Shadows burn purple and Luckies glitter gold, everywhere your own Pokémon appear.', '#box', 'Box']

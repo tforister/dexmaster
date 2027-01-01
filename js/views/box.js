@@ -9,14 +9,25 @@ import { eligible } from '../team.js';
 import { buildPlan, guardStr } from '../guide.js';
 import { gymTag } from '../gym.js';
 import { KIND, GUARD, SPIRIT, maxMove, maxOf, canMax, gmax, levelCost, costText } from '../max.js';
-import { lacks, proof, markText, shinyOf, withMega } from '../keep.js';
+import { lacks, proof, markText, shinyOf, withMega, steps } from '../keep.js';
 import { judge, keyFor } from '../ask.js';
 import { cover, coverText, rareOf } from '../candy.js';
 import { tester } from './tester.js';
 
 const S = { q: '', v: '', sort: 'new', n: 60, fmt: '', more: '' };
 let EV = null, key = '', root;
-export const evalBox = () => { const k = store.box.length + '|' + store.box.map(e => e.u + e.cp + e.lv + (e.keep || '')).join().length + '|' + store.settings.maxLv + store.settings.protect + store.settings.keepOnly + store.settings.apart + JSON.stringify(store.settings.tags) + (store.rev || 0); if (k !== key) { EV = evaluate(store.box, store.settings); key = k; } return EV; };
+const stamp = () => store.box.length + '|' + store.box.map(e => e.u + e.cp + e.lv + (e.keep || '')).join().length + '|' + store.settings.maxLv + store.settings.protect + store.settings.keepOnly + store.settings.apart + JSON.stringify(store.settings.tags) + (store.rev || 0);
+export const evalBox = () => { const k = stamp(); if (k !== key) { EV = evaluate(store.box, store.settings); key = k; } return EV; };
+/* The same answer in steps of a few milliseconds, so a full box never freezes the screen. Anything that can't wait calls evalBox. */
+const breathe = () => new Promise(ok => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); ok(); }; c.port2.postMessage(0); });
+let coming = null; export const evalReady = () => stamp() === key; export const evalSoon = () => coming ||= gently().finally(() => { coming = null; });
+async function gently() {
+  for (;;) {
+    const k = stamp(), was = key, rev = store.rev; if (k === key) return EV; const g = steps(store.box, store.settings); let r = { done: false }, t = performance.now();
+    while (!r.done) { r = g.next(); if (!r.done && performance.now() - t > 9) { await breathe(); if (key !== was || store.rev !== rev) break; t = performance.now(); } }
+    if (r.done) { EV = r.value; key = k; return EV; } // otherwise something changed in the meantime: start over
+  }
+}
 export const touch = () => { store.rev = (store.rev || 0) + 1; store.save('box'); };
 const V = { ready: ['Ready', 'g'], build: ['Build', 'b'], keep: ['Bench', ''], move: ['Transfer', 'r'] };
 const tagV = r => r.v === 'look' ? ['Your call', 'y'] : V[r.v]; // counted with Bench until you decide. The code still says 'keep' for Bench.
@@ -25,6 +36,7 @@ export default {
   async show(el, arg) {
     root = el; if (V[arg]) { S.v = arg; S.n = 60; } if (arg === 'max') { S.q = 'max'; S.v = ''; S.n = 60; } document.documentElement.dataset.lg = 'C';
     if (!store.box.length) { el.innerHTML = `<header class="field slim"><h1>Your box</h1><p class="sub">Every Pokémon you own, valued for every league.</p></header><div class="empty"><h3>Nothing here yet</h3><p>Import your Poké Genie export once, then add new catches with screenshots.</p><a class="btn pri" href="#add">Add Pokémon</a></div>`; return; }
+    if (!evalReady()) { el.innerHTML = `<header class="field slim"><h1>Your box</h1><p class="sub">Checking ${n0(store.box.length)} Pokémon for every league and evolution.</p></header><div class="boot" style="padding-top:18vh"><div class="boot-mark"></div></div>`; await evalSoon(); if (!el.isConnected || !location.hash.startsWith('#box')) return; }
     draw(); if (arg === 'clean') clean(); if (arg === 'plan') plan(); if (arg === 'tags') tags();
   }
 };

@@ -7,7 +7,7 @@ import { lacks, mvHow } from '../keep.js';
 import { sim } from '../sim.js';
 import { openSpecies } from './species.js';
 import { raidsTab, openParty, openMax } from './party.js';
-import { evalBox } from './box.js';
+import { evalSoon } from './box.js';
 import { judge, keyFor } from '../ask.js';
 
 const ROLE = ['Lead', 'Swap', 'Closer'], SRC = { tested: 'Practice-tested', curated: 'PvPoke pick', solver: 'Solver', box: 'From your box', mine: 'Added by you' };
@@ -16,7 +16,7 @@ let root, tick;
 
 export default {
   async show(el, arg) {
-    root = el; if (store.box.length) evalBox(); /* so a Pokémon that's finished for one league isn't offered for another */ const { cur } = rotationsNow(), live = cur?.formats.filter(f => DB.formats.has(f)) || [];
+    root = el; if (store.box.length) await evalSoon(); /* so a Pokémon that's finished for one league isn't offered for another */ const { cur } = rotationsNow(), live = cur?.formats.filter(f => DB.formats.has(f)) || [];
     if (arg === 'saved') S.mode = 'saved'; if (arg === 'raids' || arg === 'max' || /^(raid|max)~/.test(arg || '')) S.mode = 'raids'; S.toMax = arg === 'max'; if (arg === 'box') S.mode = 'box';
     let ask = null; const boss = /^(raid|max)~/.test(arg || '') ? arg.split('~')[1] : null, big = arg?.startsWith('max~'); if (!boss && arg?.includes('~')) { const [f, l] = arg.split('~'); arg = f; ask = l.split(',').filter(i => DB.sp.has(i)); if (/saved|raids/.test(S.mode)) S.mode = 'top'; S.list = false; } // a link to one team: #battle-format~a,b,c
     const want = DB.formats.has(arg) ? arg : S.id && DB.formats.has(S.id) ? S.id : DB.formats.has(store.settings.lastFmt) && live.includes(store.settings.lastFmt) ? store.settings.lastFmt : live[0] || 'all-1500';

@@ -5,7 +5,8 @@ import { $, $$, esc, art, orb, nm, sheet, toast, until, when, n0, confirmSheet, 
 import { store } from '../store.js';
 import { bestTeams, bindCards, card } from './battle.js';
 import { openRaid } from './more.js';
-import { evalBox, openEntry } from './box.js';
+import { evalBox, evalReady, evalSoon, openEntry } from './box.js';
+import { homeCard } from './backup.js';
 import { specId } from '../boxlogic.js';
 import { openSetup, answered, QS } from './setup.js';
 import { keyFor } from '../ask.js';
@@ -24,28 +25,34 @@ function paint() {
   const c = store.card, s = document.documentElement.style; VARS.forEach(v => s.removeProperty(v)); document.documentElement.dataset.lg = 'G'; if (!c) return;
   s.setProperty('--lg', c.accent); s.setProperty('--lg2', `color-mix(in srgb,${c.accent} 72%,#000)`); s.setProperty('--lgi', c.on); s.setProperty('--tint', c.tint);
 }
+/* The box at a glance. ev is null while a big one is still being checked. */
+function mine(ev) {
+  const cnt = { ready: 0, build: 0, keep: 0, move: 0 }; ev?.res.forEach(r => cnt[r.v === 'look' ? 'keep' : r.v]++);
+  return `<div class="sec"><h2>Your box</h2>${store.box.length ? `<a class="lnk" href="#box">See all ${n0(store.box.length)}</a>` : ''}</div>
+    ${store.box.length ? `<div class="big3">${[['ready', 'Ready'], ['build', 'Build'], ['keep', 'Bench'], ['move', 'Transfer']].map(([k, l]) => `<button data-v="${k}"><b>${ev ? cnt[k] : '…'}</b>${l}</button>`).join('')}</div>${ev ? `<div class="scroll mons">${store.box.filter(e => ev.res.get(e.u).v === 'ready').sort((a, b) => (ev.res.get(b.u).lead?.meta || 0) - (ev.res.get(a.u).lead?.meta || 0)).slice(0, 14).map(e => `<button data-e="${e.u}">${orbOf(e)}<span>${esc(name(e.id))}</span><small>${ev.res.get(e.u).lead?.L.short || (ev.res.get(e.u).max ? 'Max' : 'Raids')}</small></button>`).join('')}</div>` : '<div class="scroll mons" style="min-height:118px"></div>'}` : `<div class="panel"><p style="margin-bottom:12px">Add your Pokémon to get teams you can actually field.</p><a class="btn pri block" href="#add">Add Pokémon</a></div>`}`;
+}
+const bindMine = el => { $$('[data-v]', el).forEach(b => b.onclick = () => { location.hash = 'box-' + b.dataset.v; }); $$('[data-e]', el).forEach(b => b.onclick = () => openEntry(store.box.find(e => e.u === b.dataset.e))); };
 export default {
   async show(el) {
-    root = el; paint(); const c = store.card, { cur, next } = rotationsNow(), live = (cur || next[0])?.formats.filter(f => DB.formats.has(f)) || [], ev = store.box.length ? evalBox() : null;
-    const cnt = { ready: 0, build: 0, keep: 0, move: 0 }; ev?.res.forEach(r => cnt[r.v === 'look' ? 'keep' : r.v]++); const w = store.log.filter(g => g.r === 'w').length, L = store.log.length;
+    root = el; paint(); const c = store.card, { cur, next } = rotationsNow(), live = (cur || next[0])?.formats.filter(f => DB.formats.has(f)) || [];
+    const w = store.log.filter(g => g.r === 'w').length, L = store.log.length;
     el.innerHTML = `<div class="home ${c ? 'has' : ''}">${c ? `<section class="hero"><div class="hero-bk" style="background-image:url(${c.img})"></div><button class="hero-tap" id="tr" aria-label="Open your trainer stats"><img class="hero-im" src="${c.img}" alt=""></button><button class="hero-ed" id="ed" aria-label="Change photo">${I.cam}</button></section>`
       : `<header class="field"><div class="kick"><span class="brand">DexMaster</span></div><h1>Make it yours</h1><p class="sub">Use a screenshot of your trainer page as your Home screen. It stays on this phone.</p><button class="btn hero-add" id="ed">${I.cam} Choose screenshot</button></header>`}
     <input type="file" id="ph" accept="image/*" hidden>
     <div class="scroll plays">${live.map(f => { const x = DB.formats.get(f); return `<a class="play" data-lg="${lgKey(x)}" href="#battle-${f}"><b>${esc(short(f))}</b><span>${cur ? `Ends in <i data-end>${until(cur.end)}</i>` : `Starts in ${until(next[0].start)}`}</span></a>`; }).join('')}${next[0] && cur ? `<a class="play nx" href="#battle-${next[0].formats.find(f => DB.formats.has(f)) || live[0]}"><b>Next up</b><span>${next[0].formats.map(f => esc(short(f))).join(', ')}</span></a>` : ''}</div>
     <a class="askbar" href="#ask">${I.ask}<span>Ask anything about Pokémon GO</span></a>
-    <div id="gs"></div>
+    <div id="bk"></div><div id="gs"></div>
     <div class="quick"><a href="#add">${I.scan}Scan</a><a href="#meta-${live[0] || 'all-1500'}">${I.rank}Rankings</a><a href="#more-sim">${I.sim}Simulate</a><a href="#more-search">${I.find}Find</a></div>
     <div class="sec"><h2>Team to try</h2><button class="lnk" id="an">Show another</button></div><div id="tm"><div class="team" style="min-height:236px"></div></div>
-    <div class="sec"><h2>Your box</h2>${ev ? `<a class="lnk" href="#box">See all ${n0(store.box.length)}</a>` : ''}</div>
-    ${ev ? `<div class="big3">${[['ready', 'Ready'], ['build', 'Build'], ['keep', 'Bench'], ['move', 'Transfer']].map(([k, l]) => `<button data-v="${k}"><b>${cnt[k]}</b>${l}</button>`).join('')}</div><div class="scroll mons">${store.box.filter(e => ev.res.get(e.u).v === 'ready').sort((a, b) => (ev.res.get(b.u).lead?.meta || 0) - (ev.res.get(a.u).lead?.meta || 0)).slice(0, 14).map(e => `<button data-e="${e.u}">${orbOf(e)}<span>${esc(name(e.id))}</span><small>${ev.res.get(e.u).lead?.L.short || (ev.res.get(e.u).max ? 'Max' : 'Raids')}</small></button>`).join('')}</div>` : `<div class="panel"><p style="margin-bottom:12px">Add your Pokémon to get teams you can actually field.</p><a class="btn pri block" href="#add">Add Pokémon</a></div>`}
+    <div id="yb">${mine(store.box.length && evalReady() ? evalBox() : null)}</div>
     <div id="rd"></div><div id="ev"></div>
     ${L ? `<div class="sec"><h2>Your battles</h2><a class="lnk" href="#more-log">Battle log</a></div><div class="big3 three"><div><b>${L}</b>games</div><div><b>${Math.round(w / L * 100)}%</b>won</div><div><b>${store.teams.length}</b>starred</div></div>` : ''}</div>`;
     begin();
     if (c) $('#tr', el).onclick = trainer; $('#ed', el).onclick = () => c ? cardMenu() : $('#ph', el).click(); $('#ph', el).onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) place(f); };
-    $$('[data-v]', el).forEach(b => b.onclick = () => { location.hash = 'box-' + b.dataset.v; }); $$('[data-e]', el).forEach(b => b.onclick = () => openEntry(store.box.find(e => e.u === b.dataset.e)));
+    bindMine($('#yb', el)); homeCard($('#bk', el));
     tick = setInterval(() => $$('[data-end]', el).forEach(x => x.textContent = until(cur.end)), 30000);
     const here = () => el.isConnected && location.hash.replace('#', '').split('-')[0].replace('home', '') === '';
-    team(live, here); extras(here);
+    extras(here); if (store.box.length && !evalReady()) { const ev = await evalSoon(); if (!here()) return; const y = $('#yb', el); y.innerHTML = mine(ev); bindMine(y); } team(live, here);
   },
   leave() { clearInterval(tick); VARS.forEach(v => document.documentElement.style.removeProperty(v)); }
 };

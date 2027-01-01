@@ -62,14 +62,16 @@ export function share(w, cols) {
 
 export const shinyOf = e => !!e.sy || (e.tg || []).some(t => /^shiny$/i.test(t));
 const SAME = .02, CLEAR = .6; // IV quality is a percentage of the best possible; under .02 is a tie, .6 is worth upgrading for
-export function evaluate(whole, { maxLv = 50, protect = true, keepOnly = true, apart = true, tags = [] } = {}) {
+/* All at once, or in small steps so the screen never freezes (evalSoon in js/views/box.js). Same code, same answer. */
+export function evaluate(...a) { const g = steps(...a); let r; do r = g.next(); while (!r.done); return r.value; }
+export function* steps(whole, { maxLv = 50, protect = true, keepOnly = true, apart = true, tags = [] } = {}) {
   const box = whole.filter(e => !isMax(e));
   const res = new Map(), slots = new Map(), copies = {}, tagOf = n => tags.find(t => t.n.toLowerCase() === n.toLowerCase()), guard = new Set(tags.filter(t => t.keep).map(t => t.n.toLowerCase())), set = e => (e.sh === 1 ? 'Shadow' : '') + (shinyOf(e) ? 'Shiny' : ''), kind = e => e.id + (apart ? set(e) : e.sh === 1 ? '*' : ''); onDuty.clear();
   for (const e of box) copies[kind(e)] = (copies[kind(e)] || 0) + 1; const unmarked = box.some(e => e.fav && !e.lb) && !box.some(e => e.lb);
   const kinds = apart ? [box.filter(e => e.sh !== 1), box.filter(e => e.sh === 1)] : [box], wide = new Map(kinds.flatMap(b => [...raidSquad(b, line, 12)])), six = new Map(kinds.flatMap(b => [...raidSquad(b, line, 6, true)])), squad = new Map([...six].map(([u, t]) => [u, t[0]])), stars = new Map(); for (const [t, l] of raidTop()) for (const id of l) stars.set(id, t);
   const prize = new Map(), good = e => e.iv[0] * 1.1 + e.iv[1] + e.iv[2] + e.lv / 60; if (apart) for (const e of box) { const c = set(e); if (!c) continue; const k = e.id + c, p = prize.get(k); if (!p || good(e) > good(p)) prize.set(k, e); }
   const fam = new Map(), main = new Map(); for (const e of box) { const k = candyKey(e.id) + (apart ? set(e) : ''); (fam.get(k) || fam.set(k, []).get(k)).push(e); }
-  for (const G of [...fam.values()].sort((a, b) => shinyOf(a[0]) - shinyOf(b[0]))) family([...G].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)); // by species, so the IV tables can be reused and then dropped
+  for (const G of [...fam.values()].sort((a, b) => shinyOf(a[0]) - shinyOf(b[0]))) { family([...G].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)); yield; } // by species, so the IV tables can be reused and then dropped
   /* Never clear out a whole species: if every copy came out spare, the best one stays. */
   if (keepOnly) { const left = new Map(); for (const e of box) { const k = kind(e), g = left.get(k) || left.set(k, []).get(k); g.push(e); } for (const g of left.values()) if (g.length > 1 && g.every(e => res.get(e.u).v === 'move')) { const e = g.reduce((a, b) => good(b) > good(a) ? b : a), x = res.get(e.u); Object.assign(x, { v: 'keep', why: `The best ${called(e)} you own. Nothing needs it for battles, but you’d have none left.` }); } }
   /* 4. the ones caught as Dynamax or Gigantamax, and the three that may join Max Battles as they are */
@@ -190,8 +192,9 @@ export function evaluate(whole, { maxLv = 50, protect = true, keepOnly = true, a
   }
 }
 /* No job at all: say how close it gets. */
+const SIZE = new WeakMap(), howMany = cp => { const o = DB.ranks[cp]; if (!SIZE.has(o)) SIZE.set(o, Object.keys(o).length); return SIZE.get(o); };
 function nowhere(e, mine) {
-  const l = line(e.id).flatMap(x => [500, 1500, 2500, 10000].map(cp => { const sid = e.sh === 1 && DB.sp.has(x.id + '_shadow') ? x.id + '_shadow' : x.id, r = DB.ranks[cp]?.[sid]; return r && !(cp === 500 && x.path.length) ? { sid, cp, r: r[0], of: Object.keys(DB.ranks[cp]).length } : null; })).filter(Boolean).sort((a, b) => a.r / a.of - b.r / b.of)[0], over = mine.filter(x => x.over && x.job.tier > 0)[0];
+  const l = line(e.id).flatMap(x => [500, 1500, 2500, 10000].map(cp => { const sid = e.sh === 1 && DB.sp.has(x.id + '_shadow') ? x.id + '_shadow' : x.id, r = DB.ranks[cp]?.[sid]; return r && !(cp === 500 && x.path.length) ? { sid, cp, r: r[0], of: howMany(cp) } : null; })).filter(Boolean).sort((a, b) => a.r / a.of - b.r / b.of)[0], over = mine.filter(x => x.over && x.job.tier > 0)[0];
   if (over && !mine.some(x => x.can)) return `Already over the CP cap for ${over.where}, and no other league uses it.`;
   return `No league uses ${line(e.id).length > 1 ? 'it or anything it evolves into' : 'it'}.${l ? ` The closest is ${name(l.sid)} in ${l.cp === 500 ? 'Little Cup' : lgName(l.cp)}, #${n0(l.r)} of ${n0(l.of)}.` : ''}`;
 }

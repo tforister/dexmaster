@@ -136,13 +136,14 @@ const str = l => { const u = f => [...new Set(l.map(f))].join(','); return `${u(
    keep. This splits the list so that no batch matches anything else in the box. */
 export function safeBatches(list, box, max = 30) {
   const pick = new Set(list.map(e => e.u)), others = box.filter(e => !pick.has(e.u)), out = [];
-  const hits = b => { const d = new Set(b.map(e => sp(e.id).dex)), c = new Set(b.map(e => e.cp)), h = new Set(b.map(e => e.hp)); return others.some(o => d.has(sp(o.id).dex) && c.has(o.cp) && h.has(o.hp)); };
-  const twins = [];
+  const by = new Map(); for (const o of others) { const d = sp(o.id).dex; if (!by.has(d)) by.set(d, []); by.get(d).push(o); } // only the same species can be found by mistake
+  const mk = () => ({ l: [], d: new Set(), c: new Set(), h: new Set() }), none = mk(), twins = [];
+  const clash = (g, e) => { const dx = sp(e.id).dex, c = v => v === e.cp || g.c.has(v), h = v => v === e.hp || g.h.has(v), any = d => by.get(d)?.some(o => c(o.cp) && h(o.hp)); if (any(dx)) return true; for (const d of g.d) if (d !== dx && any(d)) return true; return false; };
   for (const e of list) {
-    if (hits([e])) { twins.push(e); continue; }
-    const b = out.find(b => b.length < max && !hits([...b, e])); if (b) b.push(e); else out.push([e]);
+    if (clash(none, e)) { twins.push(e); continue; }
+    let g = out.find(g => g.l.length < max && !clash(g, e)); if (!g) out.push(g = mk()); g.l.push(e); g.d.add(sp(e.id).dex); g.c.add(e.cp); g.h.add(e.hp);
   }
-  return { batches: out.map(b => ({ n: b.length, s: str(b) })), twins };
+  return { batches: out.map(({ l }) => ({ n: l.length, s: str(l) })), twins };
 }
 /* ---------- matching a scan to the box ---------- */
 const within = (a, b) => { a = String(a); b = String(b); let i = 0; for (const c of b) if (c === a[i]) i++; return i === a.length; };

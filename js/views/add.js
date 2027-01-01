@@ -2,6 +2,7 @@ import { DB, sp, full, name, plain, mvName, candyKey } from '../db.js';
 import { $, $$, esc, nm, orb, sheet, toast, picker, n0, kfmt, confirmSheet, dustText, day, orbOf } from '../ui.js';
 import { store, today } from '../store.js';
 import { levelsFor, cpAt, hpAt, ivsFor, nickname, LEAGUES } from '../calc.js';
+import { on, restored } from '../backup.js'; import { cloudSheet, versionsSheet } from './backup.js';
 import { parseCSV, fromPokeGenie, uses, costTo, sameMon, detectMaxLevel, specId, matchScan, markFromName, line } from '../boxlogic.js';
 import { scanGuide } from './scanguide.js';
 import { touch } from './box.js';
@@ -159,9 +160,10 @@ function ivUI(el) {
 
 /* ---------- import ---------- */
 function importUI(el) {
-  el.innerHTML = `<div class="panel"><h3>Bring your Poké Genie box over</h3><p style="margin-bottom:12px">Do this once. After that you can keep DexMaster current with scans.</p><label class="btn pri block">Choose Poké Genie CSV<input type="file" id="cs" accept=".csv,text/csv,text/comma-separated-values,text/plain" hidden></label><p id="im" class="sm" role="status" style="margin-top:10px"></p></div><div class="panel"><h3>Restore a DexMaster backup</h3><label class="btn block">Choose backup file<input type="file" id="bk" accept=".json,application/json" hidden></label></div>`;
+  el.innerHTML = `<div class="panel"><h3>Bring your Poké Genie box over</h3><p style="margin-bottom:12px">Do this once. After that you can keep DexMaster current with scans.</p><label class="btn pri block">Choose Poké Genie CSV<input type="file" id="cs" accept=".csv,text/csv,text/comma-separated-values,text/plain" hidden></label><p id="im" class="sm" role="status" style="margin-top:10px"></p></div><div class="panel"><h3>Restore a DexMaster backup</h3><div style="display:grid;gap:10px"><label class="btn block">Choose backup file<input type="file" id="bk" accept=".json,application/json" hidden></label><button class="btn block" id="bg">Get it from GitHub</button></div></div>`;
   $('#cs', el).onchange = async e => { const f = e.target.files[0]; if (!f) return; const m = $('#im', el); m.textContent = 'Reading…'; try { const rows = parseCSV(await f.text()), { out, bad } = fromPokeGenie(rows); if (!out.length) throw new Error('No Pokémon found. Export again from Poké Genie as CSV.'); const mx = detectMaxLevel(rows, out); m.textContent = ''; review(out, bad, mx); } catch (x) { m.className = 'sm bad'; m.textContent = x.message; } e.target.value = ''; };
-  $('#bk', el).onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const t = await f.text(), d = JSON.parse(t); if (d.app !== 'DexMaster') throw new Error('This is not a DexMaster backup.'); confirmSheet('Restore this backup?', `It has ${d.box.length} Pokémon and ${d.teams?.length || 0} teams from ${esc(String(d.at).slice(0, 10))}. It replaces everything in the app now.`, 'Restore', () => { store.restore(t); touch(); toast('Backup restored'); location.hash = 'box'; }); } catch (x) { toast(x.message); } e.target.value = ''; };
+  $('#bg', el).onclick = () => on() ? versionsSheet() : cloudSheet();
+  $('#bk', el).onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const t = await f.text(), d = JSON.parse(t); if (d.app !== 'DexMaster') throw new Error('This is not a DexMaster backup.'); confirmSheet('Restore this backup?', `It has ${d.box.length} Pokémon and ${d.teams?.length || 0} teams from ${esc(String(d.at).slice(0, 10))}. It replaces everything in the app now.`, 'Restore', () => { store.restore(t); restored(); touch(); toast('Backup restored'); location.hash = 'box'; }); } catch (x) { toast(x.message); } e.target.value = ''; };
 }
 function review(out, bad, mx) {
   const fresh = out.filter(e => !store.box.some(b => sameMon(b, e) && b.cp === e.cp)), upd = fresh.map(e => store.box.find(b => sameMon(b, e))), nNew = upd.filter(x => !x).length, nUp = fresh.length - nNew;

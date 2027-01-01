@@ -6,7 +6,7 @@ import fs from 'node:fs'; import path from 'node:path'; import crypto from 'node
 import { loadEngine } from './engine-node.mjs';
 import { generate, scoreTeam, assignRoles, legalTeam, eligible, baseId, isMega } from '../js/team.js';
 import { buildGuide } from './build-guide.mjs';
-import { buildMax } from './build-max.mjs';
+import { buildMax } from './build-max.mjs'; import { feeds } from './calendar.mjs';
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), OUT = path.join(ROOT, 'data');
 const li = process.argv.indexOf('--local'), LOCAL = li > 0 ? process.argv[li + 1] : null, FORCE = process.argv.includes('--force');
 const ENGINE_REV = 'e5'; // bump when scoring or matrix logic changes, to force a rebuild
@@ -122,6 +122,7 @@ if (eggs?.length || tasks?.length) {
 const raids = (await J('duck:raids.json', true))?.map(r => ({ name: r.name, id: toId(r.name), tier: r.tier.replace(/ Raids?$/, ''), shiny: r.canBeShiny, types: r.types.map(t => t.name), cp: r.combatPower.normal, wb: r.combatPower.boosted, weather: r.boostedWeather.map(b => b.name) }));
 const rocket = (await J('duck:rocketLineups.json', true))?.map(r => ({ name: r.name, title: r.title, type: r.type, slots: [r.firstPokemon, r.secondPokemon, r.thirdPokemon].map(s => (s || []).map(p => ({ name: p.name, id: toId(p.name), types: p.types, catch: p.isEncounter }))) }));
 if (events) write('events.json', events.filter(e => e.start && e.end && Date.parse(e.end) > Date.now() - 864e5).map(e => ({ name: e.name.split('|')[0].trim(), type: e.eventType, heading: e.heading, start: z(e.start), end: z(e.end), link: e.link, ...(about(e) ? { about: about(e) } : {}) })), true);
+for (const [f, t] of Object.entries(feeds(read('events.json') || []))) fs.writeFileSync(path.join(OUT, f), t); // what iPhones subscribe to
 if (raids?.length) write('raids.json', raids, true);
 if (rocket?.length) write('rocket.json', rocket, true);
 

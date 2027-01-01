@@ -8,7 +8,7 @@ A phone-first PvP team lab and collection manager for Pokémon GO. No account, n
 - **Add**: scan a screen recording or screenshots (species, CP, HP, IVs, level, attacks, candy, tags, catch date, Lucky, Best Buddy and Shadow), check IVs, import Poké Genie once. Makes an iPhone Voice Control file that does the swiping
 - **Ask**: Dex, a coach that knows the game, your box and what you've told it. Type or talk. Runs on your own Claude API key (cheapest model by default) or Google's free tier. Without a key it answers from the app's own data
 - **Box**: every Pokémon and everything it evolves into, rated for every league (rank, percentage, cost) and checked against every league, cup and raid type, with the proof shown. Exports as a table. Safe transfer searches, what to build next with your Stardust, Candy and Rare Candy, a power-up tester, and updates from new screenshots
-- **Tools**: battle simulator, raids and counters, events, Rocket lineups, search strings, battle log, backup
+- **Tools**: battle simulator, raids and counters, events, Rocket lineups, search strings, battle log, and backups: by itself to your own private GitHub repo, or one tap to a file. Events can go in your iPhone calendar
 
 Rankings, moves, schedule, events and raids refresh every night through GitHub Actions.
 
