@@ -6,7 +6,7 @@ import fs from 'node:fs'; import path from 'node:path'; import crypto from 'node
 import { loadEngine } from './engine-node.mjs';
 import { generate, scoreTeam, assignRoles, legalTeam, eligible, baseId, isMega } from '../js/team.js';
 import { buildGuide } from './build-guide.mjs';
-import { buildMax } from './build-max.mjs'; import { feeds } from './calendar.mjs';
+import { buildMax } from './build-max.mjs'; import { buildLooks } from './build-looks.mjs'; import { feeds } from './calendar.mjs';
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), OUT = path.join(ROOT, 'data');
 const li = process.argv.indexOf('--local'), LOCAL = li > 0 ? process.argv[li + 1] : null, FORCE = process.argv.includes('--force');
 const ENGINE_REV = 'e5'; // bump when scoring or matrix logic changes, to force a rebuild
@@ -226,6 +226,8 @@ write('ranks.json', ranks);
 }
 index.forEach(i => i.live = live.has(i.id));
 write('season.json', { season: R.season, checked: R.checked, rotations, formats: index });
+/* Fingerprints of the storage pictures: only new or changed ones are read. Without them yesterday's do. */
+if (!LOCAL) try { const l = await buildLooks(read('core.json')); if (l) console.log('looks', JSON.stringify(l)); } catch (e) { console.warn('Keeping the previous fingerprints:', e.message); }
 let commit = null; try { if (LOCAL) commit = null; else commit = (await (await fetch('https://api.github.com/repos/pvpoke/pvpoke/commits/master')).json())?.commit?.committer?.date; } catch { }
 write('meta.json', { built: new Date().toISOString(), pvpoke: commit, species: gm.pokemon.filter(p => p.released).length, moves: gm.moves.length, unknownCups: [...new Set(unknown)] });
 console.log('done');

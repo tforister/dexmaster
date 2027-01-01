@@ -69,6 +69,8 @@ export function ivRank(b, iv, cap, max = 50) {
   let n = 1; for (let i = 0; i < 4096; i++) if (prod[i] > v) n++;
   const r = { rank: n, pct: v / best * 100, level, cp: cpAt(b, iv, level) }; if (known.size > 8e4) known.clear(); known.set(k, r); return { ...r };
 }
+/* The rank of every one of the 4,096 spreads at once; i is attack × 256 + defense × 16 + HP. */
+export function allRanks(b, cap, max = 50) { const { prod } = table(b, cap, max), o = Array.from({ length: 4096 }, (_, i) => i).sort((x, y) => prod[y] - prod[x]), r = new Uint16Array(4096); for (let k = 0, n = 1; k < 4096; k++) { if (k && prod[o[k]] < prod[o[k - 1]]) n = k + 1; r[o[k]] = n; } return r; }
 /* The same rank the way Poké Genie shows it: the share of all 4,096 IV spreads that aren't better. Rank 226 is 94.5%. */
 export const beats = rank => Math.round((1 - (rank - 1) / 4096) * 1e4) / 100;
 export const cut = v => v >= 100 ? '100' : (Math.floor(v * 10 + 1e-6) / 10).toFixed(1); // one decimal, never rounded up, as Poké Genie writes it

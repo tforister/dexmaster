@@ -59,5 +59,11 @@ export const short = f => fname(f).replace(/^(Great|Ultra|Master) League: Mega E
 /* What the game shows by default: no region or form. */
 export const bare = id => (sp(id)?.speciesName || id).replace(/\s*\(.*?\)/g, '');
 /* Pictures load from PokeAPI's public sprite set at run time. None are stored in this project. */
+/* A costume's own picture, from the game's set as PokeMiners publishes it. co is the middle of its file name. Many costumes can't evolve. */
+export const COART = 'https://raw.githubusercontent.com/PokeMiners/pogo_assets/master/Images/Pokemon%20-%20256x256/Addressable%20Assets/';
+export const coUrl = (id, co, shiny) => `${COART}pm${sp(id)?.dex ?? 0}.${co.replace(/[^\w.]/g, '')}${shiny ? '.s' : ''}.icon.png`;
+/* “April 2020”, “GO Fest 2021”. */
+export function coName(co) { const t = co.split('.').filter(x => x !== 'g2' && !/^f(ALOLA|GALARIAN|HISUIAN|PALDEA|AVERAGE|SMALL|LARGE|SUPER)$/.test(x)).pop().slice(1).replace(/_NOEVOLVE$/i, '').replace(/_0\d$|_[A-E](_0\d)?$/, ''), W = { GOFEST: 'GO Fest', GOTOUR: 'GO Tour', WCS: 'World Championships', JAN: 'January', FEB: 'February', TSHIRT: 'T-shirt', WILDAREA: 'Wild Area', TCG: 'Trading Card Game', ANNIV: 'anniversary', '5TH': '5th', MSCARF: 'scarf', SSCARF: 'scarf', MTIARA: 'tiara', STIARA: 'tiara', OF: 'of' }; return /^\d{4}$/.test(t) ? t : t.split('_').map((w, i) => W[w.toUpperCase()] || (i && /^(HAT|BANDANA|CAP|GOGGLES|MONOCLE|HELMET|RED|BLUE|YELLOW|STAR|TRAIN|CONDUCTOR|ANNIVERSARY|YEAR)$/i.test(w) ? w.toLowerCase() : w[0].toUpperCase() + w.slice(1).toLowerCase())).join(' '); }
+export const stuck = e => /_NOEVOLVE/i.test(e?.co || '');
 export const ART = 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/';
 export function artUrl(id, shiny) { const k = String(DB.art[plain(id)] ?? sp(id)?.dex ?? 0), s = shiny ? 'shiny/' : ''; return ART + (k[0] === 'a' ? `official-artwork/${s}${k.slice(1)}` : `home/${s}${k}`) + '.png'; }

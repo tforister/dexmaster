@@ -1,4 +1,4 @@
-import { sp, name, full, find, move, mvName, isElite, artUrl, DB } from './db.js';
+import { sp, name, full, find, move, mvName, isElite, artUrl, coUrl, plain, DB } from './db.js';
 import { shinyOf } from './keep.js';
 export const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -10,12 +10,12 @@ export const nm = id => `<span class="${/_shadow$/.test(id) ? 'shd' : ''}">${esc
 const sh = id => /_shadow$/.test(id) ? ' sh' : '';
 /* e: one of the trainer's own, so the picture shows what it is: shiny colours, a Shadow's purple flames, a Lucky's gold. */
 const look = e => e ? `${e.sh === 1 ? ' sh' : e.sh === 2 ? ' pu' : ''}${shinyOf(e) ? ' sy' : ''}${e.lk ? ' lk' : ''}` : '';
-export const art = (id, eager, e) => `<span class="art${e ? look(e) : sh(id)}" data-n="${sp(id)?.dex ?? '?'}" aria-hidden="true">${sp(id) ? `<img src="${artUrl(id, e && shinyOf(e))}" alt="" decoding="async" ${eager ? '' : 'loading="lazy"'} draggable="false">` : ''}</span>`;
+export const art = (id, eager, e) => `<span class="art${e ? look(e) : sh(id)}" data-n="${sp(id)?.dex ?? '?'}" aria-hidden="true">${sp(id) ? `<img src="${e?.co && plain(id) === plain(e.id) ? coUrl(id, e.co, shinyOf(e)) : artUrl(id, e && shinyOf(e))}" ${e?.co ? `data-plain="${artUrl(id, shinyOf(e))}"` : ''} alt="" decoding="async" ${eager ? '' : 'loading="lazy"'} draggable="false">` : ''}</span>`;
 export const orb = id => art(id).replace('class="art', 'class="orb art');
 export const orbOf = (e, id = e.sh === 1 && DB.sp.has(e.id + '_shadow') ? e.id + '_shadow' : e.id) => art(id, false, e).replace('class="art', 'class="orb art');
 export const hero = (id, e) => `<div class="sp-hero${e ? look(e) : sh(id)}" style="${colors(id)}">${art(id, true, e)}</div>`;
 /* A picture that fails gets one more try, then the Pokédex number takes its place. */
-addEventListener('error', e => { const i = e.target; if (i?.tagName !== 'IMG' || !i.parentElement?.classList.contains('art')) return; if (!i.dataset.again) { i.dataset.again = 1; setTimeout(() => { i.src = i.src.split('?')[0] + '?r=1'; }, 2500); } else if (i.src.includes('/shiny/')) i.src = i.src.split('?')[0].replace('/shiny/', '/'); else { i.parentElement.classList.add('x'); i.remove(); } }, true);
+addEventListener('error', e => { const i = e.target; if (i?.tagName !== 'IMG' || !i.parentElement?.classList.contains('art')) return; if (i.dataset.plain) { i.src = i.dataset.plain; delete i.dataset.plain; } else if (!i.dataset.again) { i.dataset.again = 1; setTimeout(() => { i.src = i.src.split('?')[0] + '?r=1'; }, 2500); } else if (i.src.includes('/shiny/')) i.src = i.src.split('?')[0].replace('/shiny/', '/'); else { i.parentElement.classList.add('x'); i.remove(); } }, true);
 export const n0 = n => Math.round(n).toLocaleString('en-US');
 export const kfmt = n => n >= 1e6 ? (n / 1e6).toFixed(1).replace('.0', '') + 'M' : n >= 1000 ? Math.round(n / 1000) + 'k' : String(n);
 export const IC = {

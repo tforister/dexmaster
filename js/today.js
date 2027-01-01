@@ -27,6 +27,8 @@ export function todayList({ box, res, raids = [], events = [], cur, next = [], p
     const spare = box.filter(e => res?.get(e.u)?.v === 'move').length; if (spare > 4) out.push({ k: 'clean', t: `Let go of ${spare.toLocaleString('en-US')} spares`, d: 'A copy you keep is at least as good at everything', go: 'box-clean' });
     if (useful > 2) out.push({ k: 'scan', t: `Scan attacks for ${useful.toLocaleString('en-US')} Pokémon`, d: 'They’re worth battling with, but their attacks aren’t in yet', go: 'add-guide' });
   }
+  /* The list changes with every catch, trade and transfer, so it's worth reading again now and then. */
+  const seen = settings.listAt ? (now - Date.parse(settings.listAt)) / 864e5 : null; if (box.length && (seen === null || seen > 30)) out.push({ k: 'list', t: seen === null ? 'Scan your whole storage list' : 'Read your storage list again', d: seen === null ? 'Scroll through it once. It finds everyone, costumes included' : `The last time was ${Math.floor(seen)} days ago`, go: 'add-list' });
   return out.slice(0, 5);
 }
 /* What was ticked off today. Tomorrow starts fresh. */

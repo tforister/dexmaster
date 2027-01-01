@@ -4,7 +4,7 @@ const get = (k, d) => { try { const v = localStorage.getItem(K + k); return v ? 
 let warned = false;
 import { DB } from './db.js';
 export const store = {
-  box: get('box', []), teams: get('teams', []), log: get('log', []), rating: get('rating', []), card: get('card', null), scan: get('scan', null), candy: get('candy', {}), party: get('party', []), chat: get('chat', []), mem: get('mem', []), ai: Object.assign({ by: 'claude', key: '', gkey: '', model: 'claude-haiku-5-5', cap: 5, m: '', usd: 0 }, (a => { if (!a.by) delete a.model; return a; })(get('ai', {}))), // 5.2 saved a pricier default model
+  box: get('box', []), teams: get('teams', []), log: get('log', []), rating: get('rating', []), card: get('card', null), scan: get('scan', null), candy: get('candy', {}), list: get('list', null), party: get('party', []), chat: get('chat', []), mem: get('mem', []), ai: Object.assign({ by: 'claude', key: '', gkey: '', model: 'claude-haiku-5-5', cap: 5, m: '', usd: 0 }, (a => { if (!a.by) delete a.model; return a; })(get('ai', {}))), // 5.2 saved a pricier default model
   settings: Object.assign({ theme: 'light', maxLv: 50, protect: true, shiny: true, lastFmt: null, lastBackup: 0, dust: null, talk: false, batches: {}, keepOnly: true, tags: [], rareC: null, rareX: null, apart: true }, get('settings', {})),
   onfull: null,
   save(...keys) {
@@ -13,18 +13,18 @@ export const store = {
   /* Rare Candy and Rare XL Candy, in the shape dustBar() wants. */
   bag() { return { c: this.settings.rareC, x: this.settings.rareX }; }, setBag(k, v) { this.settings[k === 'c' ? 'rareC' : 'rareX'] = v; this.save('settings'); },
   /* A fresh box. What Dex knows, tags, settings, teams and the photo stay. */
-  freshBox() { this.box = []; this.scan = null; this.candy = {}; DB.candy = this.candy; this.party = []; this.chat = []; this.settings.dust = null; this.settings.batches = {}; this.settings.counts = {}; this.save('box', 'scan', 'candy', 'party', 'chat', 'settings'); },
+  freshBox() { this.box = []; this.scan = null; this.list = null; delete this.settings.listAt; this.candy = {}; DB.candy = this.candy; this.party = []; this.chat = []; this.settings.dust = null; this.settings.batches = {}; this.settings.counts = {}; this.save('box', 'scan', 'list', 'candy', 'party', 'chat', 'settings'); },
   /* Everything this app ever saved, keys included. */
   wipe() { for (const k of Object.keys(localStorage)) if (k.startsWith(K)) localStorage.removeItem(k); },
   uid: () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
   /* ai (the keys), chat and an unfinished scan are left out of backups on purpose. mem is what the trainer told the coach. */
-  backup() { return JSON.stringify({ app: 'DexMaster', v: 5, at: new Date().toISOString(), box: this.box, teams: this.teams, log: this.log, rating: this.rating, card: this.card, mem: this.mem, candy: this.candy, party: this.party, settings: this.settings }); },
+  backup() { return JSON.stringify({ app: 'DexMaster', v: 5, at: new Date().toISOString(), box: this.box, teams: this.teams, log: this.log, rating: this.rating, card: this.card, mem: this.mem, candy: this.candy, party: this.party, list: this.list, settings: this.settings }); },
   restore(t) {
     const d = JSON.parse(t); if (d.app !== 'DexMaster' || !Array.isArray(d.box)) throw new Error('This is not a DexMaster backup.');
     for (const k of ['box', 'teams', 'log', 'rating']) this[k] = Array.isArray(d[k]) ? d[k] : []; if (d.card?.img?.startsWith('data:image/') && /^#[0-9a-f]{6}$/i.test(d.card.accent)) this.card = d.card;
-    if (d.candy && typeof d.candy === 'object') this.candy = Object.fromEntries(Object.entries(d.candy).filter(([k, v]) => /^\d+$/.test(k) && v && typeof v === 'object').map(([k, v]) => [k, Object.fromEntries(['c', 'x', 'm', 'at'].filter(q => v[q] !== undefined).map(q => [q, +v[q] || 0]))])); DB.candy = this.candy; if (Array.isArray(d.party)) this.party = d.party.filter(t => typeof t?.boss === 'string' && Array.isArray(t.m)); if (Array.isArray(d.mem)) this.mem = d.mem.filter(m => typeof m?.t === 'string').slice(0, 40).map((m, i) => ({ id: 'r' + i + Date.now().toString(36), t: m.t.replace(/[\[\]<>\n\r]+/g, ' ').slice(0, 160), at: +m.at || Date.now(), ...(m.me ? { me: 1 } : {}), ...(/^[a-z]{2,12}$/.test(m.k) ? { k: m.k } : {}) }));
+    if (d.candy && typeof d.candy === 'object') this.candy = Object.fromEntries(Object.entries(d.candy).filter(([k, v]) => /^\d+$/.test(k) && v && typeof v === 'object').map(([k, v]) => [k, Object.fromEntries(['c', 'x', 'm', 'at'].filter(q => v[q] !== undefined).map(q => [q, +v[q] || 0]))])); DB.candy = this.candy; if (d.list && Array.isArray(d.list.m) && Array.isArray(d.list.spans)) this.list = { at: String(d.list.at || '').slice(0, 10), total: +d.list.total || null, n: +d.list.n || 0, sorted: !!d.list.sorted, spans: d.list.spans.map(s => [+s[0], +s[1]]), m: d.list.m.filter(t => typeof t === 'string' && !/[<>"&]/.test(t)).slice(0, 20000) }; if (Array.isArray(d.party)) this.party = d.party.filter(t => typeof t?.boss === 'string' && Array.isArray(t.m)); if (Array.isArray(d.mem)) this.mem = d.mem.filter(m => typeof m?.t === 'string').slice(0, 40).map((m, i) => ({ id: 'r' + i + Date.now().toString(36), t: m.t.replace(/[\[\]<>\n\r]+/g, ' ').slice(0, 160), at: +m.at || Date.now(), ...(m.me ? { me: 1 } : {}), ...(/^[a-z]{2,12}$/.test(m.k) ? { k: m.k } : {}) }));
     const s = { ...d.settings }; if (!s.themeV) delete s.theme; Object.assign(this.settings, s);
-    this.save('box', 'teams', 'log', 'rating', 'card', 'mem', 'candy', 'party', 'settings'); return d;
+    this.save('box', 'teams', 'log', 'rating', 'card', 'mem', 'candy', 'party', 'list', 'settings'); return d;
   }
 };
 /* Light became the default in 5.1. Earlier versions saved “dark” without anyone choosing it. */

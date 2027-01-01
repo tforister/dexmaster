@@ -7,7 +7,7 @@
 // and one of them never makes a regular one spare.
 // Dynamax and Gigantamax Pokémon are a fourth collection, judged for Max Battles in max.js. They can do a normal one's work but not
 // the other way round, so neither side ever makes the other spare, and a Max one is never a transfer.
-import { DB, sp, name, mvName, isElite, fname, candyKey, megaBase } from './db.js';
+import { DB, sp, name, mvName, isElite, fname, candyKey, megaBase, stuck, coName } from './db.js';
 import { ivRank, leagueByCp, LEAGUES } from './calc.js';
 import { line, later, uses, onDuty } from './boxlogic.js';
 import { raidSquad, raidTop, raidFit } from './raid.js';
@@ -91,7 +91,7 @@ export function* steps(whole, { maxLv = 50, protect = true, keepOnly = true, apa
     const want = new Set(wanted.values()), roles = new Map(), all = new Map(), US = new Map(), fin = new Map();
     for (const e of G) {
       const mine = [], mk = marks.get(e.u); all.set(e.u, mine); US.set(e.u, uses(e, maxLv));
-      for (const { id, path } of [...line(e.id), ...later(e.id).filter(x => wanted.has(x.id + '|1500') || wanted.has(x.id + '|2500') || wanted.has(x.id + '|10000') || wanted.has(x.id + '|500'))]) for (const sid of [e.sh === 1 && DB.sp.has(id + '_shadow') ? id + '_shadow' : id, ...(e.sh === 1 ? [] : (DB.megas.get(id) || []).filter(m => sp(m).released))]) {
+      for (const { id, path } of stuck(e) ? line(e.id).slice(0, 1) : [...line(e.id), ...later(e.id).filter(x => wanted.has(x.id + '|1500') || wanted.has(x.id + '|2500') || wanted.has(x.id + '|10000') || wanted.has(x.id + '|500'))]) for (const sid of [e.sh === 1 && DB.sp.has(id + '_shadow') ? id + '_shadow' : id, ...(e.sh === 1 ? [] : (DB.megas.get(id) || []).filter(m => sp(m).released))]) {
         const js = jobs(sid), add = [...wanted].filter(([k, j]) => k.startsWith(sid + '|') && !js.includes(j)).map(x => x[1]);
         for (const j of [...js, ...add]) {
           const p = sp(sid), mega = p.mega; if (j.cp === 500 && (path.length || !sp(id).family?.evolutions || sp(id).family.parent) && !(mk?.cp === 500 && mk.sid === sid)) continue;
@@ -163,10 +163,11 @@ export function* steps(whole, { maxLv = 50, protect = true, keepOnly = true, apa
         if (w) { v = 'keep'; lead = w.u; job = { mv: w.u.job.mv, miss: lacks(e, w.u.job.mv), where: w.u.where, second: false, more: [] }; why = `Already built for ${w.u.where}. Keep it until your CP ${w.by.e.cp} ${called(w.by.e)} (IV rank ${n0(w.by.u.rank)} against ${n0(w.u.rank)}) is powered up.`; }
         else if (up) { v = 'keep'; lead = up.u; job = { mv: up.u.job.mv, miss: up.u.path.length ? null : lacks(e, up.u.job.mv), where: up.u.where, second: false, more: [] }; why = `Better IVs than your CP ${up.by.e.cp} ${called(up.by.e)}, which is ${up.by.u.built ? 'already built' : 'lined up'} for ${up.u.where}: rank ${n0(up.u.rank)} against ${n0(up.by.u.rank)}. Keep it as the upgrade.`; }
       }
-      const rareOne = shinyOf(e) ? 'shiny' : (e.tg || []).map(t => t.toLowerCase()).find(t => /^(shiny|costume|background|lucky)$/.test(t));
+      const rareOne = shinyOf(e) ? 'shiny' : e.co ? 'in costume' : e.bg ? 'one with a special background' : (e.tg || []).map(t => t.toLowerCase()).find(t => /^(shiny|costume|background|lucky)$/.test(t));
       if (!v) {
         const shinyOff = tagOf('Shiny')?.keep === 0;
         if (sum === 45) { v = 'keep'; why = `Perfect 15/15/15. ${covers.some(c => c.ok && c.by && c.by.e !== e) ? 'Another of yours does its job better, so it only stays for its IVs.' : 'No league or raid needs it right now, so there’s nothing to finish.'}`; } else if (sum === 0) { v = 'keep'; why = 'A rare 0/0/0.'; } else if (e.keep) { v = 'keep'; why = 'You marked this as a keeper.'; } else if (tag) { v = 'keep'; why = gymTag(tag) && gymRank(e.id) ? `Your Gym defender, as you tagged it. For bulk it’s #${gymRank(e.id)}: ${gymWord(gymRank(e.id))}${gymNote(e.id) ? `, though ${gymNote(e.id)}` : ''}.` : `You tagged it ${tag}.`; } else if (e.bb) { v = 'keep'; why = 'Your Best Buddy.'; } else if (star1) { v = 'keep'; why = `The best ${e.sh === 1 ? 'Shadow ' : ''}${mine1 ? 'shiny ' : ''}${name(e.id)} in your collection.`; } else if (e.sy && !shinyOff && !apart) { v = 'keep'; why = 'Shiny.'; }
+        else if (protect && e.co) { v = 'keep'; why = `It wears a costume (${coName(e.co)}).${stuck(e) ? ' This one can’t evolve.' : ''} You may not get another.`; } else if (protect && e.bg) { v = 'keep'; why = e.bg === 2 ? 'It has a location background. You can’t get that one again.' : 'It has a special background. You may not get another.'; }
         else if ((protect && (e.lk || special)) || (keepOnly && only)) { v = 'keep'; why = e.lk ? 'Lucky.' : special ? 'Legendary, Mythical or Ultra Beast.' : `The only ${name(e.id)}${e.sh === 1 ? ' (Shadow)' : ''} in your box.`; }
         if (v && mkd) say.push(mkd);
       }
@@ -177,7 +178,7 @@ export function* steps(whole, { maxLv = 50, protect = true, keepOnly = true, apa
         const doubt = [], self = gaps.find(c => c.self), near = gaps.find(c => c.by), gem = (e.mv || []).filter(Boolean).find(m => isElite(e.id, m) && (mine.some(x => x.job.mv.includes(m)) || stars.has(e.id))), star = line(e.id).map(l => stars.get(e.sh === 1 && DB.sp.has(l.id + '_shadow') ? l.id + '_shadow' : l.id)).find(Boolean), elite = !e.mv?.some(Boolean) && [...new Set(mine.filter(x => !x.path.length && !x.mega && x.job.tier >= 0).flatMap(x => x.job.mv.filter(m => isElite(e.id, m))))];
         if (self) doubt.push(`It’s your best for ${self.u.where}${self.u.path.length || self.u.mega ? ` as ${name(self.u.sid)}` : ''}, but that’s rarely used there${self.u.metaRank ? ` (#${n0(self.u.metaRank)})` : ''}.`);
         if (near) doubt.push(`Its IVs are slightly better than your CP ${near.by.e.cp} ${called(near.by.e)} for ${near.u.where} (rank ${n0(near.u.rank)} against ${n0(near.by.u.rank)}), which is the one you’ve ${near.by.u.built ? 'built' : 'got lined up'}.`);
-        if (rareOne) doubt.push(`It’s ${rareOne === 'shiny' || rareOne === 'lucky' ? rareOne : 'tagged ' + rareOne}, so you may not get another${mine1 ? `. Your best shiny ${name(e.id)} is CP ${prize.get(e.id + set(e)).cp}` : ''}.`);
+        if (rareOne) doubt.push(`It’s ${rareOne === 'shiny' || rareOne === 'lucky' || / /.test(rareOne) ? rareOne : 'tagged ' + rareOne}, so you may not get another${mine1 ? `. Your best shiny ${name(e.id)} is CP ${prize.get(e.id + set(e)).cp}` : ''}.`);
         if (gem) doubt.push(`It knows ${mvName(gem)}, which takes an Elite TM to get back.`); else if (elite?.length) doubt.push(`Its attacks haven’t been scanned. Keep it if it knows ${elite.map(mvName).join(' or ')}.`);
         const sn = soon.get(e.u); if (sn) doubt.push(`${name(sn.id)} isn’t in the rankings yet, and this is your best base for it in ${lgName(sn.cp)}.`);
         if (e.lv >= 35) doubt.push(`You’ve already powered it up to level ${e.lv}.`);

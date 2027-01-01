@@ -169,7 +169,7 @@ const cv = (w, h) => { const c = document.createElement('canvas'); c.width = Mat
 function shrink(src, w0, h0, W) { const k = Math.min(1, W / w0), c = cv(w0 * k, h0 * k), x = c.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, c.width, c.height); return c; }
 const thumb = (c, q, w = 160) => { const t = shrink(c, c.width, c.height, w), u = t.toDataURL('image/jpeg', q); t.width = t.height = 0; return u; };
 /* Crop, upscale and threshold to black text on white. */
-function crop(src, sx, sy, sw, sh, test, target = 90) {
+export function crop(src, sx, sy, sw, sh, test, target = 90) {
   const k = target / sh, p = 14, c = cv(sw * k + 2 * p, target + 2 * p), x = c.getContext('2d', { willReadFrequently: true }); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.imageSmoothingQuality = 'high'; x.drawImage(src, sx, sy, sw, sh, p, p, sw * k, target);
   const d = x.getImageData(p, p, Math.round(sw * k), target), a = d.data; for (let i = 0; i < a.length; i += 4) { const v = test(a[i], a[i + 1], a[i + 2]); a[i] = a[i + 1] = a[i + 2] = v; } x.putImageData(d, p, p); return c;
 }
@@ -188,7 +188,7 @@ function cpCrop(src, th, hpY, lucky) {
   for (const b of use) for (const k of b.px) out.data[k * 4] = out.data[k * 4 + 1] = out.data[k * 4 + 2] = 0; cx.putImageData(out, 0, 0); const o = crop(c, 0, 0, w, h, r => r, 96); c.width = c.height = 0; return o;
 }
 let eng;
-async function engine() {
+export async function engine() {
   if (eng) return eng;
   return eng = (async () => {
     if (!window.Tesseract) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'vendor/tesseract/tesseract.min.js'; s.onload = ok; s.onerror = () => no(new Error('The text reader didn’t load. Check your connection and try again.')); document.head.append(s); });
@@ -202,7 +202,7 @@ async function engine() {
   })().catch(e => { eng = null; throw e; });
 }
 export const warm = () => engine().catch(() => { });
-const dark = (r, g, b) => { const l = .3 * r + .59 * g + .11 * b; return l < 135 ? 0 : l < 170 ? 128 : 255; };
+export const dark = (r, g, b) => { const l = .3 * r + .59 * g + .11 * b; return l < 135 ? 0 : l < 170 ? 128 : 255; };
 async function readText(src, hpY, lucky) {
   const E = await engine(), W = src.width, up = lucky ? W * .05 : 0;
   const nameC = crop(src, W * .14, hpY - W * .114 - up, W * .7, W * .094, dark, 84), hpC = crop(src, W * .3, hpY + W * .018, W * .4, W * .052, dark, 70);

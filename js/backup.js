@@ -16,7 +16,7 @@ export const pack = async t => typeof CompressionStream === 'undefined' ? new Te
 export const unpack = async u => new TextDecoder().decode(u[0] === 31 && u[1] === 139 ? await pipe(u, new DecompressionStream('gzip')) : u);
 export const b64 = u => { let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(s); };
 /* Changes whenever something worth saving does. Looking around in the app doesn't count. */
-export function mark() { const t = JSON.stringify([store.box, store.teams, store.log, store.rating, store.mem, store.candy, store.party, store.settings.tags, store.card?.img?.length]); let a = 2166136261, b = 5381; for (let i = 0; i < t.length; i++) { const c = t.charCodeAt(i); a = Math.imul(a ^ c, 16777619); b = (Math.imul(b, 33) + c) | 0; } return `${t.length}.${(a >>> 0).toString(36)}.${(b >>> 0).toString(36)}`; }
+export function mark() { const t = JSON.stringify([store.box, store.teams, store.log, store.rating, store.mem, store.candy, store.party, store.list, store.settings.tags, store.card?.img?.length]); let a = 2166136261, b = 5381; for (let i = 0; i < t.length; i++) { const c = t.charCodeAt(i); a = Math.imul(a ^ c, 16777619); b = (Math.imul(b, 33) + c) | 0; } return `${t.length}.${(a >>> 0).toString(36)}.${(b >>> 0).toString(36)}`; }
 
 /* ---------- GitHub ---------- */
 export class Trouble extends Error { constructor(m, code) { super(m); this.code = code; } }

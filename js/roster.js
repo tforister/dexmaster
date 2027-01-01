@@ -1,0 +1,86 @@
+// What the storage list says about the box: who's new, who was powered up or evolved, and who's gone. Nothing here changes the box.
+// The list itself is kept in dm5_list: one short line per Pokémon, plus which stretches of it were seen without a gap.
+import { DB, sp, plain, bare } from './db.js';
+import { hpAt, levelsFor, allRanks } from './calc.js';
+import { line, later, markFromName } from './boxlogic.js';
+import { jobs } from './keep.js';
+import { raidTop } from './raid.js';
+
+/* ---------- IVs from the name ---------- */
+/* Poké Genie's numbers leave only a few IV spreads, and the CP has to be possible with them. Only when exactly one is left is it
+   taken: { iv, lv }. n says how many were left otherwise. A purified Pokémon may still carry the name from before, when its IVs were
+   lower, so there only “100” or all three IVs count. */
+const spreads = new Map(), by = pct => { if (!spreads.size) for (let i = 0; i < 4096; i++) { const iv = [i >> 8, i >> 4 & 15, i & 15], p = Math.round((iv[0] + iv[1] + iv[2]) / 45 * 100); (spreads.get(p) || spreads.set(p, []).get(p)).push(iv); } return spreads.get(pct) || []; };
+/* A name shows the rank as the share of 4,096 it beats, cut to one decimal. Equal spreads can sit a few places apart, so a little slack
+   keeps the right one in: a missing one would leave a wrong one looking certain. */
+const TIES = 3, shown = r => (Math.floor((1 - (Math.max(1, r) - 1) / 4096) * 1000 + 1e-9) / 10).toFixed(1).replace('100.0', '100');
+const tables = new Map(), ranked = (id, cap, max) => { const k = id + cap + max; if (!tables.has(k)) { if (tables.size > 60) tables.clear(); const m = new Map(), R = allRanks(sp(id).baseStats, cap, max); for (let i = 0; i < 4096; i++) { const iv = [i >> 8, i >> 4 & 15, i & 15], r = R[i]; for (const n of new Set([r - TIES, r, r + TIES].map(shown))) (m.get(n) || m.set(n, []).get(n)).push(iv); } tables.set(k, m); } return tables.get(k); };
+export function fromName(o) {
+  const nm = o.nm; if (!nm || !o.id || !o.cp) return null; const b = sp(o.id).baseStats, lv = iv => levelsFor(b, iv, o.cp, null), keep = l => { const s = new Map(); for (const iv of l) { const v = lv(iv); if (v.length) s.set(iv.join(), { iv, lv: v[0] }); } return [...s.values()]; }; let l = null;
+  if (nm.iv) { const c = [], top = nm.iv.map(z => z.slice(0, 3)); for (const [a, p] of top[0]) for (const [d, q] of top[1]) for (const [h, r] of top[2]) if (a < 16 && d < 16 && h < 16 && (nm.pct === null || Math.round((a + d + h) / 45 * 100) === nm.pct)) c.push([p + q + r, [a, d, h]]); c.sort((x, y) => x[0] - y[0]); l = keep(c.map(x => x[1])); const w = x => c.find(y => y[1].join() === x.iv.join())[0]; if (l.length > 1 && w(l[0]) < w(l[1]) * .6) l = [l[0]]; }
+  else if (nm.pct !== null && (o.sh !== 2 || nm.pct === 100)) l = keep(by(nm.pct));
+  else if (nm.rank?.n != null && o.sh !== 2) { const caps = nm.rank.l ? [{ L: 500, G: 1500, U: 2500, M: 10000 }[nm.rank.l]] : [o.cp > 1500 ? 2500 : 1500], t = nm.rank.n === 100 ? '100' : nm.rank.n.toFixed(1), c = []; for (const cap of caps) for (const { id } of line(o.id)) for (const max of [50, 51, 40]) c.push(...(ranked(id, cap, max).get(t) || [])); l = keep(c); }
+  return !l ? null : l.length === 1 ? { ...l[0], n: 1 } : { n: l.length };
+}
+/* The league someone wrote in its name, as the box keeps it. */
+const markIn = o => o.nm?.rank?.l ? o.nm.rank.l + (o.nm.rank.n ?? '') : null, markFor = (o, iv) => { const m = /^([LGUM])([\d.]*)$/.exec(o.lb || ''); return m ? markFromName({ id: o.id, iv }, { l: m[1], n: m[2] ? +m[2] : null, nm: bare(o.id) }) || [m[1]] : null; };
+
+/* ---------- keeping the list ---------- */
+const F = ['sy', 'lk', 'sh', 'mx', 'bb', 'bg', 'hazy']; // one digit each
+export const pack = l => l.map(o => [o.id || '', o.cp || '', F.map(f => o[f] || 0).join(''), o.co || '', o.iv ? o.iv.map(v => v.toString(16)).join('') + o.lv : '', o.lb || ''].join('|').replace(/\|+$/, ''));
+export const unpack = l => l.map((t, i) => { const [id, cp, f = '', co, iv, lb] = t.split('|'), o = { i, id: id || null, cp: +cp || null }; F.forEach((k, n) => { if (+f[n]) o[k] = +f[n]; }); if (co) o.co = co; if (iv) { o.iv = [...iv.slice(0, 3)].map(c => parseInt(c, 16)); o.lv = +iv.slice(3); } if (lb) o.lb = lb; return o; }).filter(o => !o.id || sp(o.id));
+/* One recording becomes a part: the Pokémon and the stretches it covers, from a high CP to a low one. */
+export function asPart(r) {
+  const items = r.items.map(o => { const x = fromName(o), { nm, s, lead, t, hazy, ...q } = o; if (x?.iv) { q.iv = x.iv; q.lv = x.lv; } const lb = markIn(o); if (lb) q.lb = lb; if (hazy) q.hazy = 1; return q; }), cuts = [0, ...r.gaps.map(g => g.at), items.length], spans = []; for (let i = 1; i < cuts.length; i++) { const l = items.slice(cuts[i - 1], cuts[i]).filter(o => o.cp); if (!l.length) continue; let down = 0; for (let k = 1; k < l.length; k++) if (l[k].cp > l[k - 1].cp) down++; if (down <= l.length * .02) spans.push([l[0].cp, l[l.length - 1].cp]); }
+  return { items, spans, total: r.total, sorted: spans.length === cuts.length - 1 };
+}
+const keyOf = o => o.id + '|' + o.cp;
+/* Several recordings of one list: what both show counts once, and real twins stay as many as the recording that shows most of them. */
+export function merge(parts) {
+  const all = new Map(); for (const p of parts) { const m = new Map(); p.items.forEach(o => { const k = keyOf(o); (m.get(k) || m.set(k, []).get(k)).push(o); }); for (const [k, l] of m) if (l.length > (all.get(k)?.length || 0)) all.set(k, l); }
+  const spans = []; for (const [a, b] of parts.flatMap(p => p.spans).sort((x, y) => y[0] - x[0])) { const s = spans[spans.length - 1]; if (s && a >= s[1]) s[1] = Math.min(s[1], b); else spans.push([a, b]); }
+  const items = [...all.values()].flat().sort((a, b) => (b.cp || 0) - (a.cp || 0)); return { items, spans, total: parts.map(p => p.total).filter(Boolean).pop() || null, sorted: parts.every(p => p.sorted) };
+}
+
+/* ---------- comparing ---------- */
+/* Was this stretch of the list seen? Only then does “it isn't there” mean it's gone. */
+export const covered = (list, cp) => !!(list.total && list.items.length >= list.total) || (list.sorted && list.spans.some(([a, b]) => cp < a && cp > b));
+const looksOff = (o, e) => ((o.sh === 1) !== (e.sh === 1) ? 4 : 0) + (o.sy && !e.sy ? .5 : !o.sy && e.sy ? 3 : 0) + (!o.lk && e.lk ? 3 : o.lk && !e.lk ? .5 : 0) + (!o.bb && e.bb ? 2 : 0) + (o.mx && e.mx === 0 ? 3 : !o.mx && e.mx > 0 && e.mx < 3 ? 3 : 0) + (o.iv && o.iv.join() !== e.iv.join() ? 2 : 0);
+/* Could the box entry have become this one? Its IVs are known, so the CP formula proves it. Purifying adds 2 to each IV. */
+export function grown(o, e) {
+  const calm = e.bb && o.id === e.id && o.cp < e.cp; /* a Best Buddy is one level higher only while it's your buddy */ if (!o.id || !o.cp || (!calm && o.cp <= (o.id === e.id ? e.cp : 0)) || (o.sy ? 0 : e.sy) || (e.lk && !o.lk) || (o.mx && e.mx === 0)) return null; if (o.id !== e.id && !line(e.id).some(x => x.id === o.id) && !later(e.id).some(x => x.id === o.id)) return null;
+  const pure = e.sh === 1 && o.sh === 2, iv = pure ? e.iv.map(v => Math.min(15, v + 2)) : e.iv; if (!pure && (o.sh === 1) !== (e.sh === 1)) return null; if (o.iv && o.iv.join() !== iv.join()) return null; const l = levelsFor(sp(o.id).baseStats, iv, o.cp, null).filter(v => calm ? v === e.lv - 1 : v >= (pure ? Math.min(e.lv, 25) : e.lv)); return l.length ? { iv, lv: l[0] } : null;
+}
+/* same: [[o, e]]. up: [{ o, e, iv, lv }], only where the formula leaves one answer. fresh: [o], odd: [o] couldn't be read for sure.
+   gone: [e] not in a part of the list that was seen from end to end. unsure: [e] can't be told. */
+export function compare(list, box) {
+  const out = { same: [], up: [], gone: [], unsure: [], fresh: [], odd: [] }, free = new Map(), used = new Set(), done = new Set(), at = (m, k) => m.get(k) || m.set(k, []).get(k), dex = id => sp(id)?.dex; for (const e of box) at(free, `${dex(e.id)}|${e.cp}`).push(e);
+  const pairs = []; for (const o of list.items) if (o.id && o.cp) for (const e of free.get(`${dex(o.id)}|${o.cp}`) || []) pairs.push([looksOff(o, e) + (e.id === o.id ? 0 : 3), o, e]); pairs.sort((a, b) => a[0] - b[0]); for (const [w, o, e] of pairs) { if (w >= 6 || done.has(o) || used.has(e.u)) continue; done.add(o); used.add(e.u); out.same.push([o, e]); }
+  const open = []; for (const o of list.items) if (!done.has(o)) (o.id && o.cp && !o.hazy ? open : out.odd).push(o);
+  /* What's left on both sides, by family: powered up, evolved or purified. Two that would fit equally well are never guessed. */
+  const fam = new Map(), fk = id => DB.sp.get(id)?.family?.id || plain(id), left = box.filter(e => !used.has(e.u)), steps = [], twin = (a, b) => a.id === b.id && a.iv.join() === b.iv.join() && a.cp === b.cp; for (const e of left) if (covered(list, e.cp)) at(fam, fk(e.id)).push(e); /* only someone who's certainly not at the old CP anymore can have moved */ const chance = new Map(); for (const o of open) for (const e of fam.get(fk(o.id)) || []) { if (o.cp > e.cp || o.id !== e.id) chance.set(e.u, (chance.get(e.u) || 0) + 1); const g = grown(o, e); if (g) steps.push({ o, e, ...g, w: g.lv - e.lv + (o.id !== e.id ? 3 : 0) + looksOff(o, e) }); } steps.sort((a, b) => a.w - b.w); const torn = new Set();
+  for (const s of steps) { if (done.has(s.o) || used.has(s.e.u)) continue; const rival = steps.some(x => x !== s && ((x.o === s.o && !used.has(x.e.u) && !twin(x.e, s.e)) || (x.e === s.e && !done.has(x.o) && !(x.o.cp === s.o.cp && x.o.id === s.o.id)))); if (rival || (!s.o.iv && chance.get(s.e.u) > 2)) { torn.add(s.e.u); continue; } /* any CP fits some level about once in 20 tries, so with many candidates one match proves nothing */ done.add(s.o); used.add(s.e.u); out.up.push(s); }
+  for (const o of open) if (!done.has(o)) out.fresh.push(o); /* One of two look-alikes with the same CP is gone, and the list can't say which. */ const alike = new Set(out.same.filter(([o]) => !o.iv).map(([, e]) => `${e.id}|${e.cp}|${e.sh === 1}|${!!e.sy}|${!!e.lk}`)), blur = o => e => (!o.cp || o.cp === e.cp) && (!o.id || o.hazy || dex(o.id) === dex(e.id)), maybe = out.odd.map(blur); for (const e of box) if (!used.has(e.u)) (covered(list, e.cp) && !torn.has(e.u) && !alike.has(`${e.id}|${e.cp}|${e.sh === 1}|${!!e.sy}|${!!e.lk}`) && !maybe.some(f => f(e)) ? out.gone : out.unsure).push(e); return out;
+}
+/* What the list adds to an entry that's already known: only things it shows, nothing is ever cleared. */
+const LOOKS = ['sy', 'lk', 'bb', 'mx', 'co', 'bg'];
+function learn(e, o) { let n = 0; for (const k of LOOKS) if (o[k] && e[k] !== o[k] && !(k === 'co' && e.co)) { e[k] = o[k]; n = 1; } if (o.sh && !e.sh) { e.sh = o.sh; n = 1; } if (o.lb && !e.lb) { e.lb = markFor(o, e.iv); n = 1; } return n; }
+export const learns = (o, e) => !!learn({ ...e }, o);
+/* Writes the sure things into the box: new looks, new CPs, and new Pokémon whose IVs the name gave away. Returns what it did and the
+   entries as they were. Nobody is removed here. */
+export function apply(c, box, uid, at) {
+  const was = [], add = []; let looks = 0; for (const [o, e] of c.same) { const old = { ...e }; if (learn(e, o)) { was.push(old); looks++; } }
+  for (const { o, e, iv, lv } of c.up) { was.push({ ...e }); const moved = o.id !== e.id; Object.assign(e, { id: o.id, cp: o.cp, iv, lv, hp: hpAt(sp(o.id).baseStats, iv, lv) }); if (o.sh === 2) e.sh = 2; if (moved) delete e.kg; learn(e, o); }
+  for (const o of c.fresh) if (o.iv) { const lb = o.lb && markFor(o, o.iv), e = { u: uid(), id: o.id, cp: o.cp, hp: hpAt(sp(o.id).baseStats, o.iv, o.lv), iv: o.iv, lv: o.lv, sh: o.sh || 0, ni: 1, at }; for (const k of LOOKS) if (o[k]) e[k] = o[k]; if (lb) e.lb = lb; add.push(e); }
+  return { was, add, looks, box: [...add, ...box] };
+}
+
+/* ---------- whose IVs matter ---------- */
+let stars = null;
+/* 2: a real pick somewhere, 1: playable, 0: no league or raid wants it. Judged at its CP now, as everything it can still become. */
+export function worth(o) {
+  const memo = worth.m ||= new Map(), k = `${o.id}|${o.sh === 1}|${o.mx || 0}|${o.cp}`; if (memo.has(k)) return memo.get(k); stars ||= new Set([...raidTop()].flatMap(([, l]) => [...l])); if (o.mx || o.lb) return 2; let best = 0; const b0 = sp(o.id).baseStats, t = b => (b.atk + 13) * Math.sqrt((b.def + 13) * (b.hp + 13));
+  for (const { id } of line(o.id)) { const sid = o.sh === 1 && DB.sp.has(id + '_shadow') ? id + '_shadow' : id, cp = o.cp * t(sp(id).baseStats) / t(b0); for (const j of jobs(sid)) if (j.tier > best && (j.cp === 10000 ? cp > 1500 || o.lk : cp <= j.cp * 1.02)) best = j.tier; if (stars.has(sid) || stars.has(id)) best = 2; for (const m of DB.megas.get(id) || []) for (const j of jobs(m)) if (j.tier > best && j.cp === 10000) best = j.tier; } memo.set(k, best); return best;
+}
+/* Searches that bring up exactly these in the game, as many at a time as one spoken phrase swipes through. */
+export function finds(l, max = 100) { const out = []; for (let i = 0; i < l.length; i += max) { const p = l.slice(i, i + max); out.push({ n: p.length, s: `${[...new Set(p.map(o => sp(o.id).dex))].join(',')}&${[...new Set(p.map(o => 'cp' + o.cp))].join(',')}` }); } return out; }

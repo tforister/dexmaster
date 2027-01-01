@@ -1,6 +1,12 @@
 // What's new, shown once after an update. Newest first. go: the screen that has it.
-export const VERSION = '6.3';
+export const VERSION = '6.4';
 export const NEWS = [
+  { v: '6.4', items: [
+    ['Scan your whole list', 'Scroll through your storage once. The app reads everyone’s CP, shiny, Shadow, Lucky and costume, and tells you who’s new, who changed and who’s gone.', '#add-list', 'Add, Whole list'],
+    ['IVs without an appraisal', 'If Poké Genie named a Pokémon, the name and its CP often prove the IVs. Those go into your box in one tap.', '#add-list', 'Add, Whole list'],
+    ['Costumes look right', 'Each one shows its own picture and event, never lands on the transfer list, and counts as unable to evolve where that’s so.', '#box', 'Box, search “costume”'],
+    ['“List max”', 'New hands-free phrases that scroll your list for you: List small, List large and List max.', '#add-guide', 'Add, Scan your whole box']
+  ] },
   { v: '6.3', items: [
     ['Meet Dex', 'Your coach has a face: a robot made from an old field guide. He’s on Ask, and wherever there’s nothing to show yet.', '#ask', 'Ask'],
     ['A new icon', 'One copy and one paste bring your box to the new icon. The old one stays until you delete it.', '#more-move', 'Tools, New icon'],

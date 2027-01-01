@@ -8,6 +8,7 @@ import { scanGuide } from './scanguide.js';
 import { touch } from './box.js';
 import { maxOf, gmax, couldMax } from '../max.js';
 import * as scan from '../scan.js';
+import { listUI } from './list.js';
 
 let mode = 'scan', busy = null, root, shown = 20, label = '', want = '', late = 0, queue = [], stopAll = false;
 /* What's waiting for an answer, or for its other half. Everything the scanner is sure of goes straight into the box. A reload keeps this
@@ -18,12 +19,12 @@ const slim = (f, i) => { const { thumb, ...o } = f; return i < 30 && thumb && as
 const save = () => { const s = store.scan || {}; store.scan = { ...s, found: found.map(slim), run: run && (run.was.length > 250 ? { ...run, was: [], u: run.u.slice(0, 0), cut: 1 } : run) }; if (!found.length && !s.t && !run) store.scan = null; store.save('scan'); };
 export default {
   async show(el, arg) {
-    root = el; document.documentElement.dataset.lg = 'C'; if (!store.scan && !busy) { found = []; run = null; }  if (arg) mode = arg === 'import' ? 'import' : 'scan';
-    el.innerHTML = `<header class="field slim"><h1>Add Pokémon</h1><p class="sub">Scans are read on your phone. Nothing is uploaded.</p></header><div class="seg" role="tablist" style="margin-top:12px">${[['scan', 'Scan'], ['iv', 'IV check'], ['import', 'Import']].map(([k, l]) => `<button role="tab" data-m="${k}" aria-selected="${k === mode}">${l}</button>`).join('')}</div><div id="a"></div>`;
+    root = el; document.documentElement.dataset.lg = 'C'; if (!store.scan && !busy) { found = []; run = null; }  if (arg) mode = { import: 'import', list: 'list' }[arg] || 'scan';
+    el.innerHTML = `<header class="field slim"><h1>Add Pokémon</h1><p class="sub">Scans are read on your phone. Nothing is uploaded.</p></header><div class="seg" role="tablist" style="margin-top:12px">${[['list', 'Whole list'], ['scan', 'Scan'], ['iv', 'IV check'], ['import', 'Import']].map(([k, l]) => `<button role="tab" data-m="${k}" aria-selected="${k === mode}">${l}</button>`).join('')}</div><div id="a"></div>`;
     $$('[data-m]', el).forEach(b => b.onclick = () => { mode = b.dataset.m; $$('[data-m]', el).forEach(x => x.setAttribute('aria-selected', x === b)); body(); }); body(); if (arg === 'guide') scanGuide();
   }
 };
-const body = () => ({ scan: scanUI, iv: ivUI, import: importUI })[mode]($('#a', root));
+const body = () => ({ list: listUI, scan: scanUI, iv: ivUI, import: importUI })[mode]($('#a', root));
 
 /* ---------- scanner ---------- */
 const LABELS = [['', 'A mix'], ['shadow', 'All Shadow'], ['purified', 'All purified'], ['shiny', 'All shiny'], ['lucky', 'All Lucky'], ['dynamax', 'All Dynamax'], ['gigantamax', 'All Gigantamax']];
@@ -40,7 +41,7 @@ function prog() {
   $('#n', p).textContent = `${n0(run?.n || 0)}${w ? ` of ${n0(w)}` : ''} read`; $('#tx', p).textContent = busy.text; $('#bar', p).style.width = Math.round(busy.p * 100) + '%'; const key = last.map(x => x.k + x.cp + (x.sh || '') + (x.sy || '') + (x.lk || '')).join(); if (busy.drawn !== key) { busy.drawn = key; $('#la', p).innerHTML = last.map(x => `<div class="mon">${orbOf(x)}<span>${esc(name(x.id))}</span><small>${x.cp ? `CP ${x.cp}` : ''}</small></div>`).join(''); }
 }
 /* Keeps the screen on during a long read, where the phone allows it. */
-async function awake(fn) { let l = null; const get = async () => { try { l = await navigator.wakeLock?.request('screen'); } catch { } }, back = () => { if (document.visibilityState === 'visible') get(); }; await get(); document.addEventListener('visibilitychange', back); try { return await fn(); } finally { document.removeEventListener('visibilitychange', back); l?.release?.().catch(() => { }); } }
+export async function awake(fn) { let l = null; const get = async () => { try { l = await navigator.wakeLock?.request('screen'); } catch { } }, back = () => { if (document.visibilityState === 'visible') get(); }; await get(); document.addEventListener('visibilitychange', back); try { return await fn(); } finally { document.removeEventListener('visibilitychange', back); l?.release?.().catch(() => { }); } }
 const begin = () => { if (!run || run.done) run = { n: 0, add: 0, upd: 0, same: 0, gym: [], u: [], was: [] }; };
 async function images(fs) {
   if (busy || !fs.length) return; begin(); busy = { p: 0, text: '' }; const b = busy; showFound();

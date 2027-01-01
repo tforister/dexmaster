@@ -1,5 +1,5 @@
 // Raid counters: damage per second and bulk against a boss, from the game's raid move data.
-import { DB, sp, megaBase, plain } from './db.js';
+import { DB, sp, megaBase, plain, stuck } from './db.js';
 import { cpmAt, eff } from './calc.js';
 const PV = id => DB.pve[id];
 export function rate(id, lv, iv, bossTypes, bossDef = 190, only, known) {
@@ -33,7 +33,7 @@ export function raidTop(n = 24) {
 /* Your best six per type: one raid party. Returns entry id -> type. */
 export function raidSquad(box, line, party = 6, all = false) { // all: every type it makes the six for, not just the first
   const T = raidTop(), want = new Map(), out = new Map(); for (const [t, ids] of T) for (const id of ids) want.set(id, [...(want.get(id) || []), t]);
-  const by = {}; for (const e of box) { const best = {}; for (const { id } of line(e.id)) { const sid = e.sh === 1 && DB.sp.has(id + '_shadow') ? id + '_shadow' : id; for (const t of want.get(sid) || []) { const r = typed(sid, Math.max(30, e.lv), e.iv, t); if (r && !(best[t] >= r.er)) best[t] = r.er; } } for (const t in best) (by[t] ||= []).push([best[t], e.u]); }
+  const by = {}; for (const e of box) { const best = {}; for (const { id, path } of line(e.id)) { if (path.length && stuck(e)) continue; const sid = e.sh === 1 && DB.sp.has(id + '_shadow') ? id + '_shadow' : id; for (const t of want.get(sid) || []) { const r = typed(sid, Math.max(30, e.lv), e.iv, t); if (r && !(best[t] >= r.er)) best[t] = r.er; } } for (const t in best) (by[t] ||= []).push([best[t], e.u]); }
   for (const t in by) by[t].sort((a, b) => b[0] - a[0]).slice(0, party).forEach(([, u]) => { if (all) out.set(u, [...(out.get(u) || []), t]); else if (!out.has(u)) out.set(u, t); }); return out;
 }
 /* Is it finished as an attacker of this type? Level 40 or more, and the attacks it knows hit within 6% of the best it could have
@@ -41,7 +41,7 @@ export function raidSquad(box, line, party = 6, all = false) { // all: every typ
    nothing else comes close. miss: what it still lacks, or null when its attacks were never scanned. */
 export function raidFit(e, t, line, elite = () => false) {
   const sid = id => e.sh === 1 && DB.sp.has(id + '_shadow') ? id + '_shadow' : id, weak = x => x === t ? 1.6 : 1, of = id => [...sp(id).chargedMoves, ...(sp(id).extraChargedMoves || [])].filter(c => DB.mv.get(c)?.type === t && !FIXED.has(c)), go = (id, fast, charged) => fast.length && charged.length ? rate(id, Math.max(30, e.lv), e.iv, weak, 190, null, { fast, charged }) : null;
-  const best = line(e.id).map(({ id }) => ({ id, r: go(sid(id), sp(sid(id)).fastMoves, of(sid(id))) })).filter(x => x.r).sort((a, b) => b.r.er - a.r.er)[0]; if (!best) return null; if (best.id !== e.id) return { type: t, id: best.id, use: [best.r.f, best.r.c], miss: null, set: false, ok: false };
+  const best = line(e.id).filter(x => !x.path.length || !stuck(e)).map(({ id }) => ({ id, r: go(sid(id), sp(sid(id)).fastMoves, of(sid(id))) })).filter(x => x.r).sort((a, b) => b.r.er - a.r.er)[0]; if (!best) return null; if (best.id !== e.id) return { type: t, id: best.id, use: [best.r.f, best.r.c], miss: null, set: false, ok: false };
   const id = sid(e.id), has = (e.mv || []).filter(Boolean), quick = has.find(m => DB.mv.get(m)?.energyGain > 0), chg = has.filter(m => !(DB.mv.get(m)?.energyGain > 0)), known = !!(quick && chg.length), fast = sp(id).fastMoves, charged = of(id), set = e.lv >= 40; if (!known) return { type: t, id: e.id, use: [best.r.f, best.r.c], miss: null, set, ok: false };
   const can = m => has.includes(m) || !elite(e.id, m), good = r => r && r.er >= best.r.er * CLOSE, n = r => [r.f, r.c].filter(m => !has.includes(m)).length, pick = [go(id, [quick], chg.filter(m => charged.includes(m))), go(id, [quick], charged.filter(can)), go(id, fast.filter(can), chg.filter(m => charged.includes(m))), go(id, [quick], charged), go(id, fast, chg.filter(m => charged.includes(m))), go(id, fast.filter(can), charged.filter(can)), best.r].filter(good).map((r, i) => [n(r), i, r]).sort((a, b) => a[0] - b[0] || a[1] - b[1])[0][2];
   const miss = [pick.f, pick.c].filter(m => !has.includes(m)); return { type: t, id: e.id, use: [pick.f, pick.c], miss, set, ok: set && !miss.length };

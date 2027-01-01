@@ -1,5 +1,5 @@
 // Collection logic: identify species, value every Pokémon, match teams to what you own, build safe search strings.
-import { DB, sp, plain, megaBase, name, bare } from './db.js';
+import { DB, sp, plain, megaBase, name, bare, stuck } from './db.js';
 import { cpAt, hpAt, levelsFor, ivRank, powerCost, LEAGUES, beats, cut } from './calc.js';
 
 export const specId = e => e.sh === 1 && DB.sp.has(e.id + '_shadow') ? e.id + '_shadow' : e.id;
@@ -94,6 +94,7 @@ export const sameMon = (a, b) => a.id === b.id && (a.sh || 0) === (b.sh || 0) &&
 export function uses(e, maxLv = 50) {
   const out = [];
   for (const { id, path } of line(e.id)) {
+    if (path.length && stuck(e)) continue; // this costume can't evolve
     const p = sp(id), sid = e.sh === 1 && DB.sp.has(id + '_shadow') ? id + '_shadow' : id;
     for (const L of LEAGUES) {
       if (L.cp === 500 && (path.length || !p.family?.evolutions || p.family.parent)) continue;
@@ -160,7 +161,8 @@ export function matchScan(f, box, taken = new Set()) {
   const free = box.filter(e => !taken.has(e.u) && !(f.mx && e.mx != null && e.mx !== f.mx) /* a Dynamax one is never its normal twin */ && !(f.kg && e.kg && e.id === f.id && !kgLike(f.kg, e.kg))), when = l => { const same = f.cd ? l.filter(e => e.cd === f.cd) : []; return same.length ? same : l.filter(e => !f.cd || !e.cd); };
   if (f.iv) {
     if (!f.id) return {}; const l = free.filter(e => e.iv.join() === all && sh(e) && (e.id === f.id ? !f.cp || f.cp >= e.cp : line(e.id).some(x => x.id === f.id))), c = when(l).sort((a, b) => (b.cp === f.cp) - (a.cp === f.cp) || (b.id === f.id) - (a.id === f.id) || b.cp - a.cp)[0];
-    if (c) return { e: c, same: same(c) }; const like = l.find(same); return like ? { like } : {};
+    if (c) return { e: c, same: same(c) }; const by = free.filter(e => e.ni && e.id === f.id && e.cp === f.cp && sh(e)); if (by.length === 1) return { e: by[0], same: false }; // its IVs only came from its name, so the appraisal knows better
+    const like = l.find(same); return like ? { like } : {};
   }
   /* No bars: a page scrolled to its moves. Name, HP, CP and date have to point at exactly one Pokémon. */
   if (!f.hp) return {}; const l = free.filter(e => e.hp === f.hp && sh(e) && !(f.kg && e.kg && names.has(e.id) && !kgLike(f.kg, e.kg)) && (names.has(e.id) ? cpFits(f.cp, e.cp) : f.cp > 99 && f.cp === e.cp && f.cd && e.cd === f.cd)), c = when(l), p = c.length ? c : l.filter(e => e.cp === f.cp); // a traded Pokémon shows its trade date there
