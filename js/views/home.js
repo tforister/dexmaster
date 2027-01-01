@@ -4,7 +4,10 @@ import { DB, format, rotationsNow, load, lgKey, short, name, full } from '../db.
 import { $, $$, esc, art, orb, nm, sheet, toast, until, when, n0, confirmSheet, orbOf } from '../ui.js';
 import { store } from '../store.js';
 import { bestTeams, bindCards, card } from './battle.js';
-import { openRaid } from './more.js';
+import { openParty, partyFor } from './party.js';
+import { todayList, ticked, tick as tickOff } from '../today.js';
+import { buildPlan } from '../guide.js';
+import { maxParty } from '../max.js';
 import { evalBox, evalReady, evalSoon, openEntry } from './box.js';
 import { homeCard } from './backup.js';
 import { specId } from '../boxlogic.js';
@@ -40,25 +43,37 @@ export default {
       : `<header class="field"><div class="kick"><span class="brand">DexMaster</span></div><h1>Make it yours</h1><p class="sub">Use a screenshot of your trainer page as your Home screen. It stays on this phone.</p><button class="btn hero-add" id="ed">${I.cam} Choose screenshot</button></header>`}
     <input type="file" id="ph" accept="image/*" hidden>
     <div class="scroll plays">${live.map(f => { const x = DB.formats.get(f); return `<a class="play" data-lg="${lgKey(x)}" href="#battle-${f}"><b>${esc(short(f))}</b><span>${cur ? `Ends in <i data-end>${until(cur.end)}</i>` : `Starts in ${until(next[0].start)}`}</span></a>`; }).join('')}${next[0] && cur ? `<a class="play nx" href="#battle-${next[0].formats.find(f => DB.formats.has(f)) || live[0]}"><b>Next up</b><span>${next[0].formats.map(f => esc(short(f))).join(', ')}</span></a>` : ''}</div>
-    <a class="askbar" href="#ask">${I.ask}<span>Ask anything about Pokémon GO</span></a>
+    <div id="td"></div>
+    <a class="askbar" href="#ask"><i class="face"></i><span>Ask Dex anything about Pokémon GO</span></a>
     <div id="bk"></div><div id="gs"></div>
     <div class="quick"><a href="#add">${I.scan}Scan</a><a href="#meta-${live[0] || 'all-1500'}">${I.rank}Rankings</a><a href="#more-sim">${I.sim}Simulate</a><a href="#more-search">${I.find}Find</a></div>
     <div class="sec"><h2>Team to try</h2><button class="lnk" id="an">Show another</button></div><div id="tm"><div class="team" style="min-height:236px"></div></div>
     <div id="yb">${mine(store.box.length && evalReady() ? evalBox() : null)}</div>
-    <div id="rd"></div><div id="ev"></div>
+    <div id="rd"></div>
     ${L ? `<div class="sec"><h2>Your battles</h2><a class="lnk" href="#more-log">Battle log</a></div><div class="big3 three"><div><b>${L}</b>games</div><div><b>${Math.round(w / L * 100)}%</b>won</div><div><b>${store.teams.length}</b>starred</div></div>` : ''}</div>`;
     begin();
     if (c) $('#tr', el).onclick = trainer; $('#ed', el).onclick = () => c ? cardMenu() : $('#ph', el).click(); $('#ph', el).onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) place(f); };
     bindMine($('#yb', el)); homeCard($('#bk', el));
     tick = setInterval(() => $$('[data-end]', el).forEach(x => x.textContent = until(cur.end)), 30000);
     const here = () => el.isConnected && location.hash.replace('#', '').split('-')[0].replace('home', '') === '';
-    extras(here); if (store.box.length && !evalReady()) { const ev = await evalSoon(); if (!here()) return; const y = $('#yb', el); y.innerHTML = mine(ev); bindMine(y); } team(live, here);
+    extras(here); waiting(); if (store.box.length && !evalReady()) { const ev = await evalSoon(); if (!here()) return; const y = $('#yb', el); y.innerHTML = mine(ev); bindMine(y); } team(live, here); today(here);
   },
   leave() { clearInterval(tick); VARS.forEach(v => document.documentElement.style.removeProperty(v)); }
 };
+/* The few things worth doing now. The space is kept while they're worked out, so nothing jumps. */
+function waiting() { if (store.box.length) $('#td', root).innerHTML = `<div class="sec"><h2>Do this today</h2></div><div class="rows today wait0"></div>`; }
+async function today(here) {
+  const [raids, events, plan] = await Promise.all([load('raids.json').catch(() => []), load('events.json').catch(() => []), store.box.length ? buildPlan(store.box, store.settings, 12).catch(() => []) : []]); if (!here()) return; const { cur, next } = rotationsNow(), res = store.box.length ? evalBox().res : null, el = $('#td', root);
+  const worth = e => { const r = res.get(e.u); return r.v === 'ready' || r.v === 'build' || r.raid; }, l = todayList({ box: store.box, res, raids, events, cur, next, plan, settings: store.settings, party: id => partyFor(id), maxParty: (id, b) => maxParty(id, b, 3), useful: store.box.filter(e => !e.mv?.some(Boolean) && worth(e)).length });
+  const draw = () => {
+    const done = new Set(ticked(store.settings)), left = l.filter(x => !done.has(x.k)), all = l.length && !left.length; if (!l.length) { el.innerHTML = ''; return; }
+    el.innerHTML = `<div class="sec"><h2>Do this today</h2><a class="lnk" href="#more-events">All events</a></div>${all ? '<div class="panel alld"><img src="icons/dex.webp" alt=""><div><h3>All done</h3><p>That’s today’s list. There’s a new one tomorrow.</p></div></div>' : ''}<div class="rows today">${[...left, ...l.filter(x => done.has(x.k))].map(x => { const e = x.u && store.box.find(b => b.u === x.u); return `<div class="td ${done.has(x.k) ? 'did' : ''}"><button class="tk" data-k="${esc(x.k)}" aria-pressed="${done.has(x.k)}" aria-label="Done: ${esc(x.t)}"><svg viewBox="0 0 24 24"><path d="M5 12.500l4.500 4.500L19 7.500"/></svg></button><button class="tg" data-g="${esc(x.k)}"><span class="t"><b>${esc(x.t)}</b><small>${esc(x.d)}</small></span>${e ? orbOf(e) : x.id ? orb(x.id) : ''}</button></div>`; }).join('')}</div>`;
+    $$('[data-k]', el).forEach(b => b.onclick = () => { tickOff(store.settings, b.dataset.k); store.save('settings'); draw(); }); $$('[data-g]', el).forEach(b => b.onclick = () => { const x = l.find(y => y.k === b.dataset.g), e = x.u && store.box.find(q => q.u === x.u); if (e) openEntry(e); else if (x.go) location.hash = x.go; });
+  }; draw();
+}
 /* First steps for a new trainer. Each one leaves the list once it's done. */
 function begin() {
-  const el = $('#gs', root); if (!el || store.settings.started) return; const l = [[answered() < 4, 'Tell Dex how you play', `${QS.length} quick questions, tap or type`, 'q'], [!store.box.length, 'Add your Pokémon', 'Scan them or bring a Poké Genie file', '#add-scan'], [!keyFor(store.ai), 'Turn on Dex, your coach', 'Free with a Google key', '#ask']].filter(x => x[0]); if (!l.length) { el.innerHTML = ''; return; }
+  const el = $('#gs', root); if (!el || store.settings.started) return; const l = [[answered() < 4, 'Tell Dex how you play', `${QS.length} quick questions, tap or type`, 'q'], [!store.box.length, 'Bring my box over', 'You already have DexMaster and this is the new icon', '#more-move'], [!store.box.length, 'Add your Pokémon', 'Scan them or bring a Poké Genie file', '#add-scan'], [!keyFor(store.ai), 'Turn on Dex, your coach', 'Free with a Google key', '#ask']].filter(x => x[0]); if (!l.length) { el.innerHTML = ''; return; }
   el.innerHTML = `<div class="sec"><h2>${store.box.length ? 'Finish setting up' : 'Get started'}</h2><button class="lnk" id="hd">Hide</button></div><div class="rows">${l.map(x => `<${x[3] === 'q' ? 'button data-qs' : `a href="${x[3]}"`} class="sp"><span class="t"><b>${x[1]}</b><small>${x[2]}</small></span><span class="tag b">Go</span></${x[3] === 'q' ? 'button' : 'a'}>`).join('')}</div>`;
   $('#hd', el).onclick = () => { store.settings.started = 1; store.save('settings'); el.innerHTML = ''; }; $$('[data-qs]', el).forEach(b => b.onclick = () => openSetup(begin));
 }
@@ -67,11 +82,9 @@ async function team(live, here) {
   const draw = () => { const t = l[n % l.length]; el.innerHTML = card(t, 0, F); bindCards(el, [t], F); }; draw(); $('#an', root).onclick = () => { n++; draw(); };
 }
 async function extras(here) {
-  const [raids, ev] = await Promise.all([load('raids.json').catch(() => []), load('events.json').catch(() => [])]); if (!here()) return; const T = Date.now();
+  const raids = await load('raids.json').catch(() => []); if (!here()) return;
   const r = raids.filter(x => /5|Mega|6/.test(x.tier) && x.id), big = r.length ? r : raids.filter(x => x.id).slice(0, 6);
-  if (big.length) { $('#rd', root).innerHTML = `<div class="sec"><h2>Raids now</h2><a class="lnk" href="#more-raids">All raids</a></div><div class="scroll">${big.map((x, i) => `<button class="boss" data-r="${i}">${art(x.id)}<b>${esc(x.name)}</b><small>100% is CP ${n0(x.cp.max)}</small></button>`).join('')}</div>`; $$('[data-r]', root).forEach(b => b.onclick = () => openRaid(big[+b.dataset.r])); }
-  const real = ev.filter(e => !/battle-league|season|pass|research$/.test(e.type)), now = real.filter(e => Date.parse(e.start) <= T && Date.parse(e.end) > T).sort((a, b) => Date.parse(a.end) - Date.parse(b.end)).slice(0, 2), up = real.filter(e => Date.parse(e.start) > T).sort((a, b) => Date.parse(a.start) - Date.parse(b.start)).slice(0, 4 - now.length);
-  if (now.length + up.length) $('#ev', root).innerHTML = `<div class="sec"><h2>Happening</h2><a class="lnk" href="#more-events">All events</a></div><div class="rows">${[...now, ...up].map(e => { const on = Date.parse(e.start) <= T; return `<a class="sp" href="${esc(e.link)}" target="_blank" rel="noopener"><span class="t"><b>${esc(e.name)}</b><small>${on ? `Ends ${when(e.end)}` : when(e.start)}</small></span><span class="tag ${on ? 'g' : ''}">${on ? 'Now' : until(e.start)}</span></a>`; }).join('')}</div>`;
+  if (big.length) { $('#rd', root).innerHTML = `<div class="sec"><h2>Raids now</h2><a class="lnk" href="#raids">All raids</a></div><div class="scroll">${big.map((x, i) => `<button class="boss" data-r="${i}">${art(x.id)}<b>${esc(x.name)}</b><small>100% is CP ${n0(x.cp.max)}</small></button>`).join('')}</div>`; $$('[data-r]', root).forEach(b => b.onclick = () => openParty(big[+b.dataset.r].id)); }
 }
 function trainer() {
   const B = store.box, L = store.log, w = L.filter(g => g.r === 'w').length, c = f => n0(B.filter(f).length), top = [...B].sort((a, b) => b.cp - a.cp).slice(0, 3), R = store.rating, kv = (a, b) => `<div class="kv"><span>${a}</span><span class="num">${b}</span></div>`, tm = [...store.teams].filter(t => t.w + t.l).sort((a, b) => b.w / (b.w + b.l) - a.w / (a.w + a.l) || b.w - a.w)[0];

@@ -1,6 +1,12 @@
 // What's new, shown once after an update. Newest first. go: the screen that has it.
-export const VERSION = '6.2';
+export const VERSION = '6.3';
 export const NEWS = [
+  { v: '6.3', items: [
+    ['Meet Dex', 'Your coach has a face: a robot made from an old field guide. He’s on Ask, and wherever there’s nothing to show yet.', '#ask', 'Ask'],
+    ['A new icon', 'One copy and one paste bring your box to the new icon. The old one stays until you delete it.', '#more-move', 'Tools, New icon'],
+    ['Do this today', 'Up to five things worth doing now: today’s events, a raid you’re ready for, a TM, a power-up you can afford. Tick them off.', '#home', 'Home'],
+    ['One page for raids', 'Bosses, catch CPs, your best six, saved teams and Max Battles, all in one place.', '#raids', 'Battle, Raids']
+  ] },
   { v: '6.2', items: [
     ['Your box backs up by itself', 'Free, to a private GitHub repo only you can open. Set it up once in about two minutes, and go back to any older copy.', '#more-settings', 'Tools, Settings and backup'],
     ['One tap to iCloud Drive', 'Save a backup file whenever you like. Home reminds you when it’s been a while.', '#more-settings', 'Tools, Settings and backup'],
@@ -14,7 +20,7 @@ export const NEWS = [
   { v: '6.0', items: [
     ['Dynamax and Gigantamax', 'They’re now a group of their own, judged for Max Battles. A normal one never stands in for them, and they’re never on the transfer list.', '#box-max', 'Box, Max Battles'],
     ['The scanner reads the badge', 'Dynamax or Gigantamax, and the level of all three Max Moves when you scroll down to them. Already tagged D&G? That works too.', '#add-scan', 'Add, Scan'],
-    ['Max Battle teams', 'The best three you own for each boss coming up: who attacks, who tanks and what to raise first.', '#battle-max', 'Battle, Raids'],
+    ['Max Battle teams', 'The best three you own for each boss coming up: who attacks, who tanks and what to raise first.', '#raids-max', 'Battle, Raids'],
     ['Tag helper', 'Sorts your whole box into Raids, leagues, Gyms, Max Battles and more, with a search to tag each group in the game at once.', '#box-tags', 'Box, Tag helper']
   ] },
   { v: '5.9', items: [
@@ -42,7 +48,7 @@ export const NEWS = [
     ['Shinies and Shadows are their own collections', 'They’re only compared with each other, and the best of each species stays.', '#more-settings', 'Tools, Settings']
   ] },
   { v: '5.5', items: [
-    ['Raid teams from your own Pokémon', 'Your best six for any boss, what to change first, and a search to find them in the game.', '#battle-raids', 'Battle, Raids'],
+    ['Raid teams from your own Pokémon', 'Your best six for any boss, what to change first, and a search to find them in the game.', '#raids', 'Battle, Raids'],
     ['Smarter keep or transfer', 'Checks every league, cup and raid type, and keeps a second copy when it needs different attacks.', '#box-clean', 'Box, Clean up'],
     ['Dex can double-check your transfers', 'A second opinion that can only save Pokémon, never add them to the list.', '#box-clean', 'Box, Clean up'],
     ['Update a Pokémon from new screenshots', 'After you power up or change attacks, open it and tap Update from screenshots.', '#box', 'Box, any Pokémon'],

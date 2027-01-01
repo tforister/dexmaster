@@ -75,3 +75,15 @@ export function need(now = Date.now()) {
   const s = store.settings; if (on()) { if (cloud.hold) return 'held'; if (cloud.err && now - cloud.bad > 12 * 36e5) return 'bad'; if (cloud.since && now - cloud.since > 350 * DAY) return 'old'; return null; }
   if (store.box.length < 10 || now < (s.bkLater || 0)) return null; if (!s.lastBackup) return 'never'; return now - s.lastBackup > 7 * DAY && mark() !== s.lastSum ? 'stale' : null;
 }
+/* ---------- to a new icon ---------- */
+/* Unlike a backup this holds the keys too. It's made when the trainer asks, goes onto the clipboard and is never saved or sent. */
+const MOVE = 'DEXMOVE1.'; export const moveCode = async () => MOVE + b64(await pack(JSON.stringify({ app: 'DexMasterMove', backup: JSON.parse(store.backup()), chat: store.chat, ai: store.ai, cloud: on() ? { key: cloud.key, repo: cloud.repo, since: cloud.since } : null })));
+export async function readMove(t) {
+  t = String(t || '').replace(/\s+/g, ''); if (!t.startsWith(MOVE)) throw new Trouble(t ? 'That isn’t your box. Tap Copy my box in the old DexMaster again, then come straight back.' : 'Nothing is copied yet. Tap Copy my box in the old DexMaster first.', 'move');
+  let d; try { const bin = atob(t.slice(MOVE.length)); d = JSON.parse(await unpack(Uint8Array.from(bin, c => c.charCodeAt(0)))); } catch { throw new Trouble('Part of it is missing. Copy it again in the old DexMaster.', 'move'); }
+  if (d.app !== 'DexMasterMove' || !Array.isArray(d.backup?.box)) throw new Trouble('That isn’t a DexMaster box.', 'move'); return d;
+}
+export function takeMove(d) {
+  const str = (v, n = 400) => typeof v === 'string' ? v.slice(0, n) : ''; store.restore(JSON.stringify(d.backup)); if (Array.isArray(d.chat)) store.chat = d.chat; if (d.ai && typeof d.ai === 'object') Object.assign(store.ai, { by: d.ai.by === 'google' ? 'google' : 'claude', key: str(d.ai.key), gkey: str(d.ai.gkey), model: str(d.ai.model, 60) || store.ai.model, cap: +d.ai.cap || 0, m: str(d.ai.m, 10), usd: +d.ai.usd || 0 });
+  store.save('chat', 'ai'); if (d.cloud?.key && /^[\w.-]+\/[\w.-]+$/.test(d.cloud.repo)) { Object.assign(cloud, blank(), { key: str(d.cloud.key), repo: d.cloud.repo, since: +d.cloud.since || Date.now(), n: store.box.length }); keep(); }
+}

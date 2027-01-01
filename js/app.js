@@ -2,14 +2,14 @@ import { init, DB, load, rotationsNow } from './db.js';
 import { $, $$, esc, closeAll, toast, sheet } from './ui.js';
 import { VERSION, NEWS } from './news.js';
 import { store } from './store.js'; import { watch } from './backup.js'; import { evalSoon } from './views/box.js';
-import home from './views/home.js'; import battle from './views/battle.js'; import meta from './views/meta.js'; import add from './views/add.js'; import box from './views/box.js'; import ask from './views/ask.js'; import more from './views/more.js';
-const V = { home, battle, meta, add, ask, box, more };
+import home from './views/home.js'; import battle from './views/battle.js'; import meta from './views/meta.js'; import add from './views/add.js'; import box from './views/box.js'; import ask from './views/ask.js'; import more from './views/more.js'; import raids from './views/raids.js';
+const V = { home, battle, meta, raids, add, ask, box, more };
 const view = $('#view'); let cur;
 export function go(h) { if (location.hash === '#' + h) route(); else location.hash = h; }
 function route() {
-  closeAll();
+  closeAll(); const old = location.hash.match(/^#(?:battle-(raids|max|raid~\w+|max~\w+)|more-(raids))$/); if (old) { const x = old[1] || ''; history.replaceState(null, '', '#raids' + (x.startsWith('raid~') ? '-boss' + x.slice(4) : x.startsWith('max') ? '-' + x : '')); } // links from before Raids had its own page
   const [v, ...rest] = (location.hash.slice(1) || 'home').split('-'), k = V[v] ? v : 'home';
-  $$('#nav a').forEach(a => a.dataset.v === (k === 'meta' ? 'battle' : k) ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  $$('#nav a').forEach(a => a.dataset.v === (k === 'meta' || k === 'raids' ? 'battle' : k) ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   cur?.leave?.(); cur = V[k]; document.documentElement.removeAttribute('data-lg'); view.innerHTML = ''; scrollTo(0, 0);
   Promise.resolve(cur.show(view, rest.join('-'))).then(() => $('meta[name=theme-color]').content = getComputedStyle(document.documentElement).getPropertyValue('--lg').trim()).catch(fail);
 }

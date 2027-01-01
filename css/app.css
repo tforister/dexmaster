@@ -165,7 +165,7 @@ input[type=range]::-moz-range-track{height:12px;border-radius:6px;background:var
 .tline{position:relative;height:42px;background:var(--s2);border-radius:8px;margin:4px 0 8px;overflow:hidden}.tline i{position:absolute;top:50%;transform:translate(-50%,-50%);border-radius:50%}
 .prog{height:10px;border-radius:5px;background:var(--s3);overflow:hidden}.prog i{display:block;height:100%;background:var(--lg);transition:width .2s}
 .empty{padding:26px 24px 30px;text-align:center}.empty h3{font-size:27px;margin-bottom:8px}.empty p{color:var(--mut);margin:0 auto 16px;max-width:36ch}
-.boot{height:80vh;display:grid;place-content:center;justify-items:center;gap:18px;color:var(--mut)}.boot-mark{width:64px;height:40px;background:linear-gradient(105deg,#2f7dff 0 33%,#ffc72e 33.5% 66%,#8d4bff 66.5%);transform:skewX(-14deg);border-radius:6px;animation:pul 1s infinite alternate}@keyframes pul{to{opacity:.45}}
+.boot{height:80vh;display:grid;place-content:center;justify-items:center;gap:18px;color:var(--mut)}.boot-mark{width:96px;height:96px;border-radius:50%;background:url(../icons/dex-face.webp) center/cover;animation:bob .7s ease-in-out infinite alternate}@keyframes bob{from{transform:translateY(5px)}to{transform:translateY(-7px)}}@keyframes pul{to{opacity:.45}}
 .scan-c{display:grid;grid-template-columns:92px 1fr;gap:13px;padding:13px;border-bottom:1px solid var(--line)}.scan-c:last-child{border:0}.scan-c img{width:92px;border-radius:9px;max-height:176px;object-fit:cover;object-position:top}
 .moves{display:grid;gap:7px}.mvr{display:flex;align-items:center;gap:9px;font-weight:600;font-size:15px}.mvr .n{margin-left:auto;color:var(--mut);font-weight:500;font-size:14px;text-align:right}
 hr{border:0;border-top:1px solid var(--line);margin:14px 0}
@@ -250,3 +250,15 @@ a.sp,a.sp:visited{color:inherit;text-decoration:none}
 .pf summary{font-size:14px;font-weight:700;color:var(--info);cursor:pointer;min-height:40px;display:flex;align-items:center}.cl{border-bottom:1px solid var(--line)}.cl:last-child{border-bottom:0}.cl .sp{border-bottom:0}.cl .pf{padding:0 14px 0 52px;margin-top:-6px}.note .pf{margin-top:6px}.note .pf summary{min-height:34px}
 .proof{font-size:14px;line-height:1.35;padding-bottom:12px}.proof>div{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:8px 0;border-top:1px solid var(--line)}.proof small{display:block;color:var(--mut);font-size:13px}.proof p{color:var(--mut);margin-top:8px}
 .bkc{border:2px solid var(--warn)}.bkb{display:flex;flex-wrap:wrap;gap:10px}.bkb .btn{flex:1 1 auto}
+/* Dex, the coach. His art is the trainer's own. */
+.face{width:36px;height:36px;flex:none;border-radius:50%;background:url(../icons/dex-face.webp) center/cover}.askbar{padding-left:9px}
+.dexi{width:128px;height:auto;display:block;margin:0 auto 12px}
+.empty::before{content:"";display:block;width:112px;height:146px;margin:0 auto 14px;background:url(../icons/dex.webp) center/contain no-repeat}
+.turn .dex,.hello .dex,.askbar2 b{display:flex;align-items:center;gap:9px}.turn .dex::before,.hello .dex::before,.askbar2 b::before{content:"";width:34px;height:34px;border-radius:50%;background:url(../icons/dex-face.webp) center/cover}
+.meet{display:flex;align-items:flex-end;gap:14px;margin:0 16px 18px}.meet img{width:118px;height:153px;flex:none;object-fit:contain}.meet .hi{position:relative;margin:0 0 26px!important;padding:14px 16px;background:var(--s1);border:1px solid var(--line);border-radius:18px;font-size:17px!important;flex:1;min-width:0}.meet .hi::before{content:"";position:absolute;left:-8px;bottom:30px;width:14px;height:14px;background:inherit;border:inherit;border-width:0 0 1px 1px;transform:rotate(45deg)}
+/* Today: a round button ticks it off, the rest opens it. */
+.today .td{display:flex;align-items:stretch;border-top:1px solid var(--line)}.today .td:first-child{border-top:0}.tk{flex:none;width:56px;display:grid;place-items:center}.tk svg{width:28px;height:28px;border-radius:50%;border:2px solid var(--dim);fill:none;stroke:#0000;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;padding:3px}.tk[aria-pressed=true] svg{background:var(--good);border-color:var(--good);stroke:var(--on)}
+.tg{flex:1;min-width:0;display:flex;align-items:center;gap:12px;text-align:left;padding:12px 14px 12px 0;color:var(--ink)}.tg .t{flex:1;min-width:0}.tg b{display:block;font-size:17px;line-height:1.25}.tg small{display:block;color:var(--mut);font-size:14px;line-height:1.35;margin-top:2px}.tg .orb{width:46px;height:46px;flex:none}.did .tg{opacity:.55;padding-block:9px}.did .tg b{text-decoration:line-through}.did .tg small,.did .tg .orb{display:none}
+.wait0{min-height:236px}.alld{display:flex;align-items:center;gap:14px}.alld img{width:74px;height:auto;flex:none}
+.mt{margin-top:14px}.fold{padding:4px 15px 12px}.fold>summary{font:italic 800 22px/1.2 var(--disp);color:var(--ink);min-height:48px}
+@media (prefers-reduced-motion:reduce){.boot-mark{animation:none}}
