@@ -38,8 +38,10 @@ const T = s => s[0].toUpperCase() + s.slice(1), ord = n => n + (['th', 'st', 'nd
 const called = e => `${e.sh === 1 ? 'Shadow ' : ''}${name(e.id)}`; // name() leaves Shadow out
 const lgName = cp => `${leagueByCp(cp).name} League`;
 export const jobPlace = j => j.fm.length ? fname(j.best.id) : j.cp === 500 ? 'Little Cup' : lgName(j.cp);
+/* A Super Mega's extra attack, such as Outrage+. It comes with Mega Evolving and can't be taught. */
+export const withMega = m => /_PLUS$/.test(m);
 /* Which of the wanted attacks does it still lack? null when its attacks were never scanned. */
-export const lacks = (e, mv) => { const has = (e.mv || []).filter(Boolean); return has.length < 2 || !mv.length ? null : mv.filter(Boolean).filter(m => !has.includes(m)); };
+export const lacks = (e, mv) => { const has = (e.mv || []).filter(Boolean); return has.length < 2 || !mv.length ? null : mv.filter(Boolean).filter(m => !has.includes(m) && !withMega(m)); };
 /* How to get an attack: some need an Elite TM, and only a purified Pokémon can know Return. */
 export const mvHow = (e, id, m) => mvName(m) + (m === 'RETURN' && e.sh !== 2 ? ' (purified ones only)' : isElite(id, m) ? ' (Elite TM)' : '');
 /* What the trainer marked it for: { cp, id }. The mark comes from Poké Genie, from its name in the game, or by hand. */
@@ -77,7 +79,7 @@ export function evaluate(box, { maxLv = 50, protect = true, keepOnly = true, apa
         for (const j of [...js, ...add]) {
           const p = sp(sid), mega = p.mega; if (j.cp === 500 && (path.length || !sp(id).family?.evolutions || sp(id).family.parent) && !(mk?.cp === 500 && mk.sid === sid)) continue;
           const r = ivRank(p.baseStats, e.iv, j.cp, maxLv), u = { id: mega ? sid : id, sid, path, ...r, at: r.cp, cp: j.cp, L: leagueByCp(j.cp), over: !mega && r.level < e.lv, meta: Math.round(j.best.score), metaRank: j.best.rank, where: jobPlace(j), job: j, mega };
-          u.built = !path.length && !mega && !u.over && e.lv >= Math.min(r.level, 50) - 1; mine.push(u);
+          u.built = !path.length && !mega && !u.over && e.lv >= Math.min(r.level, 50) - 1; u.set = !path.length && !u.over && e.lv >= Math.min(r.level, 50) - 1; mine.push(u); // set: nothing left to power up. A Mega can be set too, but it never ties the Pokémon to one league the way built does
         }
       }
       /* Finished for a capped league: more CP would ruin it there, so it isn't available for a bigger one. */
@@ -107,10 +109,10 @@ export function evaluate(box, { maxLv = 50, protect = true, keepOnly = true, apa
       const mine = all.get(e.u), u = kept.get(e.u), mk = marks.get(e.u), p = sp(e.id), special = p.tags?.some(t => ['legendary', 'mythical', 'ultrabeast'].includes(t)), sum = e.iv[0] + e.iv[1] + e.iv[2], sq = squad.get(e.u), tag = (e.tg || []).find(t => guard.has(t.toLowerCase())), only = copies[kind(e)] === 1, star1 = prize.get(e.id + set(e)) === e, mine1 = apart && shinyOf(e), reg = mine1 && u && main.get(u.job), real = u && (u.job.tier >= 0 || want.has(u.job)), mkd = mk ? `You marked it for ${markText(mk)}.` : '';
       let v, why, job = null, lead = u && real ? u : null; const say = [], covers = [];
       if (real) {
-        const j = u.job, fitIv = u.pct >= (u.cp === 10000 ? 95 : 94), miss = !u.path.length && !u.mega ? lacks(e, j.mv) : null, who = `${e.sh === 1 ? 'Shadow ' : ''}${name(u.sid)}`, second = twice(u), yours = mk && mk.cp === u.cp && mk.sid === u.sid; job = { mv: j.mv, miss, where: u.where, second, more: j.fm.slice(1, 5).map(f => fname(f.id)), type: j.type };
+        const j = u.job, fitIv = u.pct >= (u.cp === 10000 ? 95 : 94), miss = !u.path.length ? lacks(e, j.mv) : null, who = `${e.sh === 1 ? 'Shadow ' : ''}${name(u.sid)}`, second = twice(u), yours = mk && mk.cp === u.cp && mk.sid === u.sid; job = { mv: j.mv, miss, where: u.where, second, more: j.fm.slice(1, 5).map(f => fname(f.id)), type: j.type };
         const rank = u.metaRank ? `#${n0(u.metaRank)} there` : 'unranked there', iv = `IV rank ${n0(u.rank)}`;
-        if (second) { v = fitIv || u.built ? (u.built && !miss?.length ? 'ready' : 'build') : 'keep'; why = `A second ${who} for ${u.where} (#${u.metaRank}), with different attacks from your main one.${fitIv ? '' : ` Its IVs are only rank ${n0(u.rank)}, so swap it when a better one turns up.`}`; }
-        else if (j.tier === 2) { v = fitIv || u.built ? (u.built && !miss?.length ? 'ready' : 'build') : 'keep'; why = fitIv || u.built ? `Your best ${who} for ${u.where}: ${rank}, ${iv}.` : `Your best ${who} for ${u.where} (#${u.metaRank}), but its IVs are only rank ${n0(u.rank)}. Swap it when a better one turns up.`; }
+        if (second) { v = fitIv || u.set ? (u.set && !miss?.length ? 'ready' : 'build') : 'keep'; why = `A second ${who} for ${u.where} (#${u.metaRank}), with different attacks from your main one.${fitIv ? '' : ` Its IVs are only rank ${n0(u.rank)}, so swap it when a better one turns up.`}`; }
+        else if (j.tier === 2) { v = fitIv || u.set ? (u.set && !miss?.length ? 'ready' : 'build') : 'keep'; why = fitIv || u.set ? `Your best ${who} for ${u.where}: ${rank}, ${iv}.` : `Your best ${who} for ${u.where} (#${u.metaRank}), but its IVs are only rank ${n0(u.rank)}. Swap it when a better one turns up.`; }
         else if (j.tier === 1) { v = 'keep'; why = `Your best ${who} for ${j.fm.slice(0, 3).map(f => fname(f.id)).join(', ') || u.where}: ${rank}, ${iv}.`; }
         else if (want.has(j)) { v = 'keep'; why = `Your best ${who} for ${u.where}${yours ? ', as you marked it' : ''}: ${iv}. ${u.metaRank ? `${who} is #${n0(u.metaRank)} there` : `${who} isn’t ranked there`}.`; }
         else { v = 'keep'; why = `${ord(j.place)}-best ${T(j.type)} type at the ${u.cp === 10000 ? 'Master' : n0(u.cp) + ' CP'} level. Cups that limit types can make it useful.`; }

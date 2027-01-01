@@ -265,3 +265,8 @@ test('scanner: type icons settle forms that share every number', () => {
   assert.equal(S.byType(tie(), null).exact, false); const k = S.byType({ ...tie(), cand: [{ id: 'kyurem_black', name: 1, exact: true }, { id: 'kyurem_white', name: 1, exact: true }] }, null); assert.equal(k.exact, false); // same numbers, other attacks: ask
 });
 test('notes with gaps still to fill in are skipped', () => { assert.deepEqual(A.noteList('My main goal right now: ___\nLevel 50', []).add, ['Level 50']); });
+test('a finished Pokémon whose best job is as a Mega is ready, and its plus attack isn’t asked for', () => {
+  const at = (id, iv, lv, mv) => B.evaluate([{ ...mon('a', id, iv, lv), mv }]).res.get('a'), full = ['DRAGON_TAIL', 'BREAKING_SWIPE', 'DRAGON_ASCENT'], r = at('rayquaza', [15, 15, 15], 50, full); assert.equal(r.lead.mega, true); assert.equal(r.v, 'ready'); assert.deepEqual(r.job.miss, []);
+  assert.equal(at('rayquaza', [15, 15, 15], 40, full).v, 'build'); const w = at('rayquaza', [15, 15, 15], 50, ['DRAGON_TAIL', 'OUTRAGE']); assert.equal(w.v, 'build'); assert.ok(w.job.miss.includes('DRAGON_ASCENT'), w.job.miss.join());
+  const d = at('dragonite', [15, 15, 15], 50, ['DRAGON_BREATH', 'THUNDER_PUNCH', 'SUPER_POWER']); assert.ok(d.job.mv.every(m => !/_PLUS$/.test(m)) || !d.job.miss.some(m => /_PLUS$/.test(m)));
+});
