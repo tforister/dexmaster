@@ -270,6 +270,13 @@ test('a finished Pokémon whose best job is as a Mega is ready, and its plus att
   assert.equal(at('rayquaza', [15, 15, 15], 40, full).v, 'build'); const w = at('rayquaza', [15, 15, 15], 50, ['DRAGON_TAIL', 'OUTRAGE']); assert.equal(w.v, 'build'); assert.ok(w.job.miss.includes('DRAGON_ASCENT'), w.job.miss.join());
   const d = at('dragonite', [15, 15, 15], 50, ['DRAGON_BREATH', 'THUNDER_PUNCH', 'SUPER_POWER']); assert.ok(d.job.mv.every(m => !/_PLUS$/.test(m)) || !d.job.miss.some(m => /_PLUS$/.test(m)));
 });
+test('finished is Ready, for lesser leagues and raids too', () => {
+  const at = (id, iv, lv, mv, more = {}) => B.evaluate([{ ...mon('a', id, iv, lv), mv, ...more }]).res.get('a');
+  const d = at('dragonite', [14, 15, 15], 50, ['DRAGON_BREATH', 'SUPER_POWER', 'THUNDER_PUNCH']); assert.equal(d.v, 'ready'); assert.match(d.why, /Dragonite to Mega Evolve/); assert.match(d.why, /stays a normal Dragonite/); assert.doesNotMatch(d.why, /needs/);
+  const raid = at('haxorus', [1, 2, 3], 45, ['DRAGON_TAIL', 'BREAKING_SWIPE']); assert.equal(raid.v, 'ready'); assert.equal(raid.raidReady, true); assert.deepEqual(raid.atk.miss, []);
+  assert.notEqual(at('haxorus', [1, 2, 3], 30, ['DRAGON_TAIL', 'BREAKING_SWIPE']).v, 'ready'); assert.notEqual(at('haxorus', [1, 2, 3], 45, ['DRAGON_TAIL', 'SURF']).v, 'ready'); assert.notEqual(at('haxorus', [1, 2, 3], 45, undefined).v, 'ready');
+  let n = 0; for (const e of Array.from({ length: 300 }, (_, i) => { const p = [...D.DB.sp.values()].filter(p => p.released && !p.mega && !p.shadow && !p.dup)[i * 3 % 900], all = p.chargedMoves; return { ...mon('z' + i, p.speciesId, [15, 15 - i % 3, 15 - i % 2], 50), mv: [p.fastMoves[i % p.fastMoves.length], all[i % all.length], all[(i + 1) % all.length]] }; })) { const r = B.evaluate([e]).res.get(e.u); if (r.v !== 'ready') continue; n++; assert.ok((r.raidReady && !r.atk.miss.length) || (r.lead.set && !r.job.miss?.length), `${e.id}: ${r.why}`); } assert.ok(n > 4, String(n));
+});
 test('Ask from a Pokémon’s page: Dex gets that exact copy', async () => {
   const box = [mon('a', 'dragonite', [1, 15, 14], 30), mon('b', 'dragonite', [15, 15, 15], 50), mon('c', 'dragonite', [15, 15, 15], 50)], ev = B.evaluate(box), ctx = { box, ev, settings: { maxLv: 50 } }, q = e => `What should I do next with my Dragonite, CP ${e.cp}?`;
   assert.equal(Q.meant(q(box[0]), 'dragonite', box).u, 'a'); assert.equal(Q.meant(q(box[1]), 'dragonite', box, 'c').u, 'c'); assert.equal(Q.meant('is dragonite good', 'dragonite', box), null); assert.equal(Q.meant('my Dragonite, CP 12', 'dragonite', box), null);

@@ -5,10 +5,10 @@
 // Anything short of that is “your call”, with the reason. proof() lists the evidence.
 // Shinies and Shadows are collections of their own: they're only ever compared with each other, the best of each species stays,
 // and one of them never makes a regular one spare.
-import { DB, sp, name, mvName, isElite, fname, candyKey } from './db.js';
+import { DB, sp, name, mvName, isElite, fname, candyKey, megaBase } from './db.js';
 import { ivRank, leagueByCp, LEAGUES } from './calc.js';
 import { line, later, uses, onDuty } from './boxlogic.js';
-import { raidSquad, raidTop } from './raid.js';
+import { raidSquad, raidTop, raidFit } from './raid.js';
 
 const setKey = mv => mv[0] + '>' + mv.slice(1).filter(Boolean).sort().join('+'), OPEN = /^(all|mega|little)-/;
 export const MARKS = { L: 500, G: 1500, U: 2500, M: 10000 };
@@ -35,6 +35,7 @@ function rare(sid, cp, any) {
   const best = o && (any || o[0] <= EDGE[cp]) ? { rank: o[0], score: o[1] } : cup ? { rank: cup.rank, score: cup.score, id: cup.id } : { rank: null, score: 0 }; return { sid, cp, mv: l[0]?.mv || [], fm: cup && !(o && o[0] <= EDGE[cp]) ? [cup] : [], tier: -1, best, v: 12 + best.score / 10 };
 }
 const T = s => s[0].toUpperCase() + s.slice(1), ord = n => n + (['th', 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] || 'th'), n0 = n => Math.round(n).toLocaleString('en-US');
+const list = l => l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} and ${l.at(-1)}`;
 const called = e => `${e.sh === 1 ? 'Shadow ' : ''}${name(e.id)}`; // name() leaves Shadow out
 const lgName = cp => `${leagueByCp(cp).name} League`;
 export const jobPlace = j => j.fm.length ? fname(j.best.id) : j.cp === 500 ? 'Little Cup' : lgName(j.cp);
@@ -60,7 +61,7 @@ const SAME = .02, CLEAR = .6; // IV quality is a percentage of the best possible
 export function evaluate(box, { maxLv = 50, protect = true, keepOnly = true, apart = true, tags = [] } = {}) {
   const res = new Map(), slots = new Map(), copies = {}, tagOf = n => tags.find(t => t.n.toLowerCase() === n.toLowerCase()), guard = new Set(tags.filter(t => t.keep).map(t => t.n.toLowerCase())), set = e => (e.sh === 1 ? 'Shadow' : '') + (shinyOf(e) ? 'Shiny' : ''), kind = e => e.id + (apart ? set(e) : e.sh === 1 ? '*' : ''); onDuty.clear();
   for (const e of box) copies[kind(e)] = (copies[kind(e)] || 0) + 1; const unmarked = box.some(e => e.fav && !e.lb) && !box.some(e => e.lb);
-  const kinds = apart ? [box.filter(e => e.sh !== 1), box.filter(e => e.sh === 1)] : [box], squad = new Map(kinds.flatMap(b => [...raidSquad(b, line)])), wide = new Map(kinds.flatMap(b => [...raidSquad(b, line, 12)])), stars = new Map(); for (const [t, l] of raidTop()) for (const id of l) stars.set(id, t);
+  const kinds = apart ? [box.filter(e => e.sh !== 1), box.filter(e => e.sh === 1)] : [box], wide = new Map(kinds.flatMap(b => [...raidSquad(b, line, 12)])), six = new Map(kinds.flatMap(b => [...raidSquad(b, line, 6, true)])), squad = new Map([...six].map(([u, t]) => [u, t[0]])), stars = new Map(); for (const [t, l] of raidTop()) for (const id of l) stars.set(id, t);
   const prize = new Map(), good = e => e.iv[0] * 1.1 + e.iv[1] + e.iv[2] + e.lv / 60; if (apart) for (const e of box) { const c = set(e); if (!c) continue; const k = e.id + c, p = prize.get(k); if (!p || good(e) > good(p)) prize.set(k, e); }
   const fam = new Map(), main = new Map(); for (const e of box) { const k = candyKey(e.id) + (apart ? set(e) : ''); (fam.get(k) || fam.set(k, []).get(k)).push(e); }
   for (const G of [...fam.values()].sort((a, b) => shinyOf(a[0]) - shinyOf(b[0]))) family([...G].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)); // by species, so the IV tables can be reused and then dropped
@@ -106,23 +107,37 @@ export function evaluate(box, { maxLv = 50, protect = true, keepOnly = true, apa
     const top = e => Math.max(0, ...all.get(e.u).filter(u => u.can && u.job.tier > 0).map(u => u.pct)); for (const e of [...G].sort((a, b) => kept.has(b.u) - kept.has(a.u) || top(b) - top(a))) judge(e);
 
     function judge(e) {
-      const mine = all.get(e.u), u = kept.get(e.u), mk = marks.get(e.u), p = sp(e.id), special = p.tags?.some(t => ['legendary', 'mythical', 'ultrabeast'].includes(t)), sum = e.iv[0] + e.iv[1] + e.iv[2], sq = squad.get(e.u), tag = (e.tg || []).find(t => guard.has(t.toLowerCase())), only = copies[kind(e)] === 1, star1 = prize.get(e.id + set(e)) === e, mine1 = apart && shinyOf(e), reg = mine1 && u && main.get(u.job), real = u && (u.job.tier >= 0 || want.has(u.job)), mkd = mk ? `You marked it for ${markText(mk)}.` : '';
-      let v, why, job = null, lead = u && real ? u : null; const say = [], covers = [];
+      const mine = all.get(e.u), u = kept.get(e.u), mk = marks.get(e.u), p = sp(e.id), special = p.tags?.some(t => ['legendary', 'mythical', 'ultrabeast'].includes(t)), sum = e.iv[0] + e.iv[1] + e.iv[2], raids = (six.get(e.u) || []).map(t => raidFit(e, t, line, isElite)).filter(Boolean), atk = raids.find(x => x.ok) || raids.find(x => x.type === squad.get(e.u)) || null, sq = atk?.type || squad.get(e.u), tag = (e.tg || []).find(t => guard.has(t.toLowerCase())), only = copies[kind(e)] === 1, star1 = prize.get(e.id + set(e)) === e, mine1 = apart && shinyOf(e), reg = mine1 && u && main.get(u.job), real = u && (u.job.tier >= 0 || want.has(u.job)), mkd = mk ? `You marked it for ${markText(mk)}.` : '';
+      let v, why, job = null, spare = false, lead = u && real ? u : null; const say = [], covers = [];
       if (real) {
         const j = u.job, fitIv = u.pct >= (u.cp === 10000 ? 95 : 94), miss = !u.path.length ? lacks(e, j.mv) : null, who = `${e.sh === 1 ? 'Shadow ' : ''}${name(u.sid)}`, second = twice(u), yours = mk && mk.cp === u.cp && mk.sid === u.sid; job = { mv: j.mv, miss, where: u.where, second, more: j.fm.slice(1, 5).map(f => fname(f.id)), type: j.type };
-        const rank = u.metaRank ? `#${n0(u.metaRank)} there` : 'unranked there', iv = `IV rank ${n0(u.rank)}`;
+        const rank = u.metaRank ? `#${n0(u.metaRank)} there` : 'unranked there', iv = `IV rank ${n0(u.rank)}`, best = at => u.mega ? `Your best ${name(megaBase(u.id))} to ${/_primal$/.test(u.sid) ? 'turn Primal' : 'Mega Evolve'} for ${at}. As ${who} it’s ${rank}, ${iv}.` : `Your best ${who} for ${at}: ${rank}, ${iv}.`;
         if (second) { v = fitIv || u.set ? (u.set && !miss?.length ? 'ready' : 'build') : 'keep'; why = `A second ${who} for ${u.where} (#${u.metaRank}), with different attacks from your main one.${fitIv ? '' : ` Its IVs are only rank ${n0(u.rank)}, so swap it when a better one turns up.`}`; }
-        else if (j.tier === 2) { v = fitIv || u.set ? (u.set && !miss?.length ? 'ready' : 'build') : 'keep'; why = fitIv || u.set ? `Your best ${who} for ${u.where}: ${rank}, ${iv}.` : `Your best ${who} for ${u.where} (#${u.metaRank}), but its IVs are only rank ${n0(u.rank)}. Swap it when a better one turns up.`; }
-        else if (j.tier === 1) { v = 'keep'; why = `Your best ${who} for ${j.fm.slice(0, 3).map(f => fname(f.id)).join(', ') || u.where}: ${rank}, ${iv}.`; }
+        else if (j.tier === 2) { v = fitIv || u.set ? (u.set && !miss?.length ? 'ready' : 'build') : 'keep'; why = fitIv || u.set ? best(u.where) : `Your best ${who} for ${u.where} (#${u.metaRank}), but its IVs are only rank ${n0(u.rank)}. Swap it when a better one turns up.`; }
+        else if (j.tier === 1) { v = 'keep'; why = best(j.fm.slice(0, 3).map(f => fname(f.id)).join(', ') || u.where); }
         else if (want.has(j)) { v = 'keep'; why = `Your best ${who} for ${u.where}${yours ? ', as you marked it' : ''}: ${iv}. ${u.metaRank ? `${who} is #${n0(u.metaRank)} there` : `${who} isn’t ranked there`}.`; }
         else { v = 'keep'; why = `${ord(j.place)}-best ${T(j.type)} type at the ${u.cp === 10000 ? 'Master' : n0(u.cp) + ' CP'} level. Cups that limit types can make it useful.`; }
         /* a shiny for a job your regular one already does better: part of the collection, nothing to build */
-        if (reg && reg.u.pct >= u.pct && v !== 'ready') { v = 'keep'; why = `Your best shiny ${who} for ${u.where} (IV rank ${n0(u.rank)}). Your regular CP ${reg.e.cp} ${called(reg.e)} does that job, so there’s nothing you need to build here.`; }
+        if (reg && reg.u.pct >= u.pct && v !== 'ready') { v = 'keep'; spare = true; why = `Your best shiny ${who} for ${u.where} (IV rank ${n0(u.rank)}). Your regular CP ${reg.e.cp} ${called(reg.e)} does that job, so there’s nothing you need to build here.`; }
         if (mk && !yours) { const h = holder.get(wanted.get(mk.sid + '|' + mk.cp)); say.push(h ? `${mkd} Your CP ${h.e.cp} ${called(h.e)} is better for that (IV rank ${n0(h.u.rank)}).` : mkd); }
         const open = yours && mine.filter(x => x.can && x.job.tier === 2 && x.job !== j && x.cp !== u.cp && !holder.has(x.job) && x.pct >= 95).sort((a, b) => b.job.v - a.job.v)[0]; if (open) say.push(`It could do more in ${open.where}${open.path.length || open.mega ? ` as ${name(open.sid)}` : ''}: #${n0(open.metaRank)} there, IV rank ${n0(open.rank)}, and you have nothing for that yet.`);
-        if (miss?.length) say.push(`Change its attacks: it needs ${miss.map(m => mvHow(e, u.id, m)).join(' and ')}.`);
       }
-      if (sq) { if (!v || (v === 'keep' && u?.job.tier === 0)) { v = 'keep'; why = `One of your six best ${T(sq)} attackers for raids.`; } else say.push(`Also one of your six best ${T(sq)} raid attackers.`); }
+      const cup = real && u.job.tier === 0 && !want.has(u.job), miss = real && !u.path.length ? lacks(e, u.job.mv) : null, easy = l => l?.length === 1 && !l.some(m => isElite(e.id, m) || (m === 'RETURN' && e.sh !== 2)), need = (l, id = e.id) => list(l.map(m => mvHow(e, id, m)));
+      if (sq) { if (!v || (v === 'keep' && cup)) { v = 'keep'; why = `One of your six best ${T(sq)} attackers for raids.`; } else if (!atk?.miss?.length) say.push(`Also one of your six best ${T(sq)} raid attackers.`); }
+      /* Finished is finished, however often the job comes up: nothing left to power up, and it knows the attacks. */
+      const solo = !real || cup; let raidReady = false;
+      if (v === 'keep' && real && u.set && miss?.length === 0) v = 'ready';
+      else if (v === 'keep' && atk?.ok && !(u && want.has(u.job))) {
+        v = 'ready'; raidReady = true; const old = why, i = say.findIndex(x => x.startsWith('Also one of your six')); if (i > -1) say.splice(i, 1); why = `Ready for raids: one of your six best ${T(sq)} attackers, with the right attacks.`;
+        if (cup) job = lead = null; else if (real) { why += ' ' + old; if (miss?.length) say.push(`For ${u.where} it would need ${need(miss, u.id)}.`); }
+      }
+      /* One ordinary TM away from finished is worth doing. An Elite TM for a lesser job isn't, so that stays on the bench. */
+      else if (v === 'keep' && !solo && !spare && u.set && u.pct >= (u.cp === 10000 ? 95 : 94) && easy(miss)) v = 'build';
+      else if (v === 'keep' && solo && atk?.set && easy(atk.miss)) { v = 'build'; if (cup) job = lead = null; }
+      if (real && !raidReady && miss?.length && job) say.push(v === 'build' ? `Change its attacks: it needs ${need(miss, u.id)}.` : `If you use it for that, it needs ${need(miss, u.id)}.`);
+      if ((v === 'keep' || v === 'build') && solo && atk && atk.id === e.id) { if (atk.miss?.length) say.push(`For raids it needs ${need(atk.miss)}.`); if (!atk.set) say.push('From level 40 it counts as finished for raids.'); }
+      if (v === 'keep' && !spare && !e.mv?.some(Boolean) && ((real && u.set) || (solo && atk?.set))) say.push('It’s powered up. Scan its attacks to see if it’s finished.');
+      if (real && u.mega && !raidReady && (v === 'ready' || v === 'build')) say.push(`It stays a normal ${name(megaBase(u.id))} until you ${/_primal$/.test(u.sid) ? 'turn it Primal' : 'Mega Evolve it'}, and only one of yours can be Mega or Primal at a time.`);
       /* The proof: every job it could do, and who does it instead. */
       for (const x of mine.filter(x => x.can && fit(e, x) > 0).sort((a, b) => b.job.v - a.job.v)) { const h = holder.get(x.job), up = extra.get(x.job), by = h?.e === e ? null : up && up.e !== e && up.u.pct >= x.pct - SAME && h.u.pct < x.pct - SAME ? up : h; covers.push({ u: x, by, want: want.has(x.job), self: h?.e === e, ok: !!by && by.u.pct >= x.pct - SAME }); }
       const gaps = real ? [] : covers.filter(c => !c.ok);
@@ -135,7 +150,7 @@ export function evaluate(box, { maxLv = 50, protect = true, keepOnly = true, apa
       const rareOne = shinyOf(e) ? 'shiny' : (e.tg || []).map(t => t.toLowerCase()).find(t => /^(shiny|costume|background|lucky)$/.test(t));
       if (!v) {
         const shinyOff = tagOf('Shiny')?.keep === 0;
-        if (sum === 45) { v = 'keep'; why = 'Perfect 15/15/15.'; } else if (sum === 0) { v = 'keep'; why = 'A rare 0/0/0.'; } else if (e.keep) { v = 'keep'; why = 'You marked this as a keeper.'; } else if (tag) { v = 'keep'; why = `You tagged it ${tag}.`; } else if (e.bb) { v = 'keep'; why = 'Your Best Buddy.'; } else if (star1) { v = 'keep'; why = `The best ${e.sh === 1 ? 'Shadow ' : ''}${mine1 ? 'shiny ' : ''}${name(e.id)} in your collection.`; } else if (e.sy && !shinyOff && !apart) { v = 'keep'; why = 'Shiny.'; }
+        if (sum === 45) { v = 'keep'; why = `Perfect 15/15/15. ${covers.length ? 'Another of yours does its job better, so it only stays for its IVs.' : 'No league or raid needs it right now, so there’s nothing to finish.'}`; } else if (sum === 0) { v = 'keep'; why = 'A rare 0/0/0.'; } else if (e.keep) { v = 'keep'; why = 'You marked this as a keeper.'; } else if (tag) { v = 'keep'; why = `You tagged it ${tag}.`; } else if (e.bb) { v = 'keep'; why = 'Your Best Buddy.'; } else if (star1) { v = 'keep'; why = `The best ${e.sh === 1 ? 'Shadow ' : ''}${mine1 ? 'shiny ' : ''}${name(e.id)} in your collection.`; } else if (e.sy && !shinyOff && !apart) { v = 'keep'; why = 'Shiny.'; }
         else if ((protect && (e.lk || special)) || (keepOnly && only)) { v = 'keep'; why = e.lk ? 'Lucky.' : special ? 'Legendary, Mythical or Ultra Beast.' : `The only ${name(e.id)}${e.sh === 1 ? ' (Shadow)' : ''} in your box.`; }
         if (v && mkd) say.push(mkd);
       }
@@ -155,7 +170,7 @@ export function evaluate(box, { maxLv = 50, protect = true, keepOnly = true, apa
         if (doubt.length) { v = 'look'; why = [mkd, ...doubt, ...(self ? [] : lost.slice(0, 1).map(told))].filter(Boolean).join(' '); }
       }
       const best = mine.filter(x => !x.over && x.job.tier >= 0).sort((a, b) => b.job.v - a.job.v), f = mine.find(x => x.built && fin.get(e.u).has(x.cp) && x.cp < 10000 && (x.job.tier > 0 || want.has(x.job)));
-      res.set(e.u, { v, why: [why, ...say].join(' '), look: v === 'look', job, raid: sq || null, lead, best, us: US.get(e.u), mark: mk || null, covers, mine, fin: f ? { where: f.where, mv: f.job.mv, cp: f.cp } : null });
+      res.set(e.u, { v, why: [why, ...say].join(' '), look: v === 'look', job, raid: sq || null, atk, raidReady, lead, best, us: US.get(e.u), mark: mk || null, covers, mine, fin: f ? { where: f.where, mv: f.job.mv, cp: f.cp } : null });
     }
   }
 }

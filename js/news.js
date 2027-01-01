@@ -1,6 +1,11 @@
 // What's new, shown once after an update. Newest first. go: the screen that has it.
-export const VERSION = '5.8';
+export const VERSION = '5.9';
 export const NEWS = [
+  { v: '5.9', items: [
+    ['Finished means Ready', 'Anything powered up that knows its attacks is Ready, for raids too. Before, only top league picks could be.', '#box-ready', 'Box, Ready'],
+    ['Keep is now Bench', 'Bench stays in your box with nothing to do right now. One attack away from finished moves to Build.', '#box-keep', 'Box, Bench'],
+    ['Clearer about Megas', 'It says which normal Pokémon to Mega Evolve and for which league. Raid attackers now list the attacks they need.', '#box', 'Box, any Pokémon']
+  ] },
   { v: '5.8', items: [
     ['Ask about the one you’re looking at', 'Open any Pokémon in your box and tap Ask. Dex gets that exact copy, with its IVs, attacks and verdict.', '#box', 'Box, any Pokémon'],
     ['Finished Megas are Ready', 'A maxed Pokémon whose best job is as a Mega no longer sits under Build.', '#box-ready', 'Box, Ready']

@@ -4,7 +4,7 @@ import { cpmAt, eff } from './calc.js';
 const PV = id => DB.pve[id];
 export function rate(id, lv, iv, bossTypes, bossDef = 190, only, known) {
   const p = sp(id), m = cpmAt(Math.min(lv, 51)), sh = p.shadow, atk = (p.baseStats.atk + iv[0]) * m * (sh ? 1.2 : 1), def = (p.baseStats.def + iv[1]) * m * (sh ? .8333 : 1), hp = Math.floor((p.baseStats.hp + iv[2]) * m), dD = bossDef * .79;
-  const dmg = (mv, pw) => Math.floor(.5 * pw * atk / dD * (p.types.includes(DB.mv.get(mv)?.type) ? 1.2 : 1) * eff(DB.mv.get(mv)?.type, bossTypes)) + 1;
+  const hits = typeof bossTypes === 'function' ? bossTypes : x => eff(x, bossTypes), dmg = (mv, pw) => Math.floor(.5 * pw * atk / dD * (p.types.includes(DB.mv.get(mv)?.type) ? 1.2 : 1) * hits(DB.mv.get(mv)?.type)) + 1;
   let best = null;
   for (const f of known?.fast || p.fastMoves) for (const c of known?.charged || [...p.chargedMoves, ...(p.extraChargedMoves || [])]) {
     const F = PV(f), C = PV(c); if (!F || !C || !F[1] || !C[1] || !C[2] || !F[2]) continue; if (only && !only.includes(f) && !only.includes(c)) continue;
@@ -21,7 +21,7 @@ export function counters(boss, n = 12) {
   return out.sort((a, b) => b.er - a.er).slice(0, n);
 }
 /* ---------- who is worth keeping for raids ---------- */
-let top;
+let top; const CLOSE = .94;
 const typed = (id, lv, iv, t) => { const p = sp(id), all = [...p.chargedMoves, ...(p.extraChargedMoves || [])].filter(c => DB.mv.get(c)?.type === t), same = p.fastMoves.filter(f => DB.mv.get(f)?.type === t); return all.length && same.length ? rate(id, lv, iv, [], 190, all) : null; };
 /* The strongest attackers of each type, counting a Mega toward the Pokémon it comes from. */
 export function raidTop(n = 24) {
@@ -31,14 +31,24 @@ export function raidTop(n = 24) {
   return top;
 }
 /* Your best six per type: one raid party. Returns entry id -> type. */
-export function raidSquad(box, line, party = 6) {
+export function raidSquad(box, line, party = 6, all = false) { // all: every type it makes the six for, not just the first
   const T = raidTop(), want = new Map(), out = new Map(); for (const [t, ids] of T) for (const id of ids) want.set(id, [...(want.get(id) || []), t]);
   const by = {}; for (const e of box) { const best = {}; for (const { id } of line(e.id)) { const sid = e.sh === 1 && DB.sp.has(id + '_shadow') ? id + '_shadow' : id; for (const t of want.get(sid) || []) { const r = typed(sid, Math.max(30, e.lv), e.iv, t); if (r && !(best[t] >= r.er)) best[t] = r.er; } } for (const t in best) (by[t] ||= []).push([best[t], e.u]); }
-  for (const t in by) by[t].sort((a, b) => b[0] - a[0]).slice(0, party).forEach(([, u]) => { if (!out.has(u)) out.set(u, t); }); return out;
+  for (const t in by) by[t].sort((a, b) => b[0] - a[0]).slice(0, party).forEach(([, u]) => { if (all) out.set(u, [...(out.get(u) || []), t]); else if (!out.has(u)) out.set(u, t); }); return out;
+}
+/* Is it finished as an attacker of this type? Level 40 or more, and the attacks it knows hit within 6% of the best it could have
+   against a boss that's weak to the type. use: what it should bring, with as few changes as that allows and an Elite TM only when
+   nothing else comes close. miss: what it still lacks, or null when its attacks were never scanned. */
+export function raidFit(e, t, line, elite = () => false) {
+  const sid = id => e.sh === 1 && DB.sp.has(id + '_shadow') ? id + '_shadow' : id, weak = x => x === t ? 1.6 : 1, of = id => [...sp(id).chargedMoves, ...(sp(id).extraChargedMoves || [])].filter(c => DB.mv.get(c)?.type === t && !FIXED.has(c)), go = (id, fast, charged) => fast.length && charged.length ? rate(id, Math.max(30, e.lv), e.iv, weak, 190, null, { fast, charged }) : null;
+  const best = line(e.id).map(({ id }) => ({ id, r: go(sid(id), sp(sid(id)).fastMoves, of(sid(id))) })).filter(x => x.r).sort((a, b) => b.r.er - a.r.er)[0]; if (!best) return null; if (best.id !== e.id) return { type: t, id: best.id, use: [best.r.f, best.r.c], miss: null, set: false, ok: false };
+  const id = sid(e.id), has = (e.mv || []).filter(Boolean), quick = has.find(m => DB.mv.get(m)?.energyGain > 0), chg = has.filter(m => !(DB.mv.get(m)?.energyGain > 0)), known = !!(quick && chg.length), fast = sp(id).fastMoves, charged = of(id), set = e.lv >= 40; if (!known) return { type: t, id: e.id, use: [best.r.f, best.r.c], miss: null, set, ok: false };
+  const can = m => has.includes(m) || !elite(e.id, m), good = r => r && r.er >= best.r.er * CLOSE, n = r => [r.f, r.c].filter(m => !has.includes(m)).length, pick = [go(id, [quick], chg.filter(m => charged.includes(m))), go(id, [quick], charged.filter(can)), go(id, fast.filter(can), chg.filter(m => charged.includes(m))), go(id, [quick], charged), go(id, fast, chg.filter(m => charged.includes(m))), go(id, fast.filter(can), charged.filter(can)), best.r].filter(good).map((r, i) => [n(r), i, r]).sort((a, b) => a[0] - b[0] || a[1] - b[1])[0][2];
+  const miss = [pick.f, pick.c].filter(m => !has.includes(m)); return { type: t, id: e.id, use: [pick.f, pick.c], miss, set, ok: set && !miss.length };
 }
 
 /* ---------- a raid party from your own box ---------- */
-const FIXED = new Set(['FRUSTRATION', 'RETURN']), CLOSE = .94;
+const FIXED = new Set(['FRUSTRATION', 'RETURN']);
 /* What one Pokémon should bring. TMs are scarce, so attacks within 6% of the best stay, and one change is preferred to two.
    Attacks it already knows count; ones that need an Elite TM only count when it knows them. A Pokémon that's finished for a
    CP-capped league (`held`) fights as it is: new attacks or more CP would ruin it there. */
