@@ -22,6 +22,6 @@ Settings → Pages → Source → **GitHub Actions**, then Actions → *Update d
 
 ## Credits
 
-Rankings, game data and the battle engine: [PvPoke](https://pvpoke.com) (MIT, see `vendor/pvpoke/LICENSE`). Events, raids and Rocket lineups: [LeekDuck](https://leekduck.com) through [ScrapedDuck](https://github.com/bigfoott/ScrapedDuck). Evolution costs and raid move data: [PokeMiners](https://github.com/PokeMiners/game_masters). Pokémon pictures: loaded from [PokeAPI](https://github.com/PokeAPI/sprites), © The Pokémon Company, not stored here. Text recognition: [Tesseract.js](https://github.com/naptha/tesseract.js) (Apache 2.0). Font: Barlow (OFL).
+Rankings, game data and the battle engine: [PvPoke](https://pvpoke.com) (MIT, see `vendor/pvpoke/LICENSE`). Events, raids and Rocket lineups: [LeekDuck](https://leekduck.com) through [ScrapedDuck](https://github.com/bigfoott/ScrapedDuck). Evolution costs and raid move data: [PokeMiners](https://github.com/PokeMiners/game_masters). Pokémon pictures: loaded from [PokeAPI](https://github.com/PokeAPI/sprites), © The Pokémon Company, not stored here. Text recognition: [Tesseract.js](https://github.com/naptha/tesseract.js) (Apache 2.0). Fonts: Barlow (OFL), and the digit shapes of Lato (OFL) for reading the CP.
 
 A fan-made tool. Not affiliated with Niantic, Scopely, Nintendo or The Pokémon Company.

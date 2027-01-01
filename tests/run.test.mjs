@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs';
-import * as S from '../js/scan.js'; import * as GS from '../js/gesture.js';
+import * as S from '../js/scan.js'; import * as GS from '../js/gesture.js'; import * as CP from '../js/cp.js';
 import { loadEngine } from '../scripts/engine-node.mjs'; import * as D from '../js/db.js'; import * as B from '../js/boxlogic.js'; import * as C from '../js/calc.js'; import * as T from '../js/team.js'; import { audit, randomBox } from './audit.mjs';
 const root = new URL('..', import.meta.url), J = f => JSON.parse(fs.readFileSync(new URL('data/' + f, root)));
 D.index(J('core.json')); D.DB.ranks = J('ranks.json'); D.DB.uses = J('uses.json'); const season = J('season.json'); season.formats.forEach(f => D.DB.formats.set(f.id, f)); D.DB.season = season;
@@ -242,3 +242,26 @@ test('every evolution counts: a split evolution is judged for each branch', () =
   const { res } = B.evaluate([mon('p', 'poliwag', [0, 15, 14], 10), mon('e', 'eevee', [1, 14, 15], 10), mon('d', 'duskull', [0, 14, 15], 10)]), ids = u => new Set(res.get(u).best.map(b => b.sid)); assert.ok(ids('p').has('poliwrath') || ids('p').has('politoed')); assert.ok(ids('e').size > 1, [...ids('e')].join()); for (const u of ['p', 'e', 'd']) assert.ok(res.get(u).us.length > 3);
 });
 
+test('scanner: a fainted Pokémon’s grey bar counts, a green Pokémon doesn’t', () => {
+  const W = 540, H = 1173, hy = W * .985, im = canvas(W, H); im.box(W * .25, hy - 4, W * .75, hy + 5, [229, 229, 229]); const h = S.findHp(im); assert.ok(h?.out && Math.abs(h.y - hy) < 2);
+  const g = canvas(W, H); g.box(0, 0, W, W * .73, [150, 60, 70]); g.disc(W * .5, W * .6, W * .24, [97, 220, 130]); assert.equal(S.findHp(g), null); g.box(W * .25, hy - 4, W * .75, hy + 5, [97, 232, 176]); assert.ok(Math.abs(S.findHp(g).y - hy) < 2);
+});
+test('scanner: the page is brought back from under Voice Control’s label', () => {
+  const W = 540, H = 1173, im = canvas(W, H); im.box(0, 0, W, W * .73, [200, 180, 60]); im.box(W * .42, W * .12, W * .47, W * .2, [255, 255, 255]); const was = im.data.slice(), x0 = Math.round(W * .383), x1 = W - x0, y0 = Math.round(W * .14), y1 = Math.round(W * .228);
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = (y * W + x) * 4; for (let q = 0; q < 3; q++) im.data[i + q] = im.data[i + q] * .208 + 1.6; } im.box(W * .43, (y0 + y1) / 2 - 4, W * .57, (y0 + y1) / 2 + 4, [255, 255, 255]);
+  assert.equal(CP.findBand(canvas(W, H), CP.newBand()), null); const b = CP.newBand(), box = CP.findBand(im, b); assert.ok(box && Math.abs(box.x0 * W - x0) < 3 && Math.abs(box.y1 * W - y1) < 3, JSON.stringify(box)); CP.unband(im, W, box); let off = 0; for (let x = x0 + 14; x < x1 - 14; x++) { const i = ((y0 + 8) * W + x) * 4; off = Math.max(off, Math.abs(im.data[i] - was[i])); } assert.ok(off < 6, `off by ${off}`);
+});
+test('scanner: half a CP is enough when the formula leaves only a few', () => {
+  const row = (d, v = .7) => Array.from({ length: 10 }, (_, i) => i === d ? v : .2), m = { s: { 4: [row(4), row(1), row(0, .62), row(7)], 3: [row(9, .3), row(9, .3), row(9, .3)] }, n: 4, fit: .68 }; assert.equal(CP.cpPick(m, [4083, 4107, 4131]).cp, 4107); assert.equal(CP.cpRead(m), null); assert.ok(CP.cpScore(m, 998) < CP.cpScore(m, 4107));
+  m.s[4][2] = row(0, .2); m.s[4][3] = row(0, .2); assert.equal(CP.cpPick(m, [4107, 4131]), null); // the part that differs is hidden: ask
+});
+test('scanner: weight says who is who', () => {
+  const g = (o, k = {}) => ({ out: { hp: 170, iv: [12, 13, 11], cp: 3210, cand: [{ id: 'dragonite' }], cd: '2024-03-05', ...o }, seen: 5, story: true, ...k }); assert.equal(S.samePokemon(g({ kg: 210.53 }), g({ kg: 198.34 }), true, 0), false); assert.equal(S.samePokemon(g({ kg: 210.53, iv: null, cp: null }), g({ kg: 210.53 }), false, .5), true); assert.equal(S.samePokemon(g({ kg: 210.53, hp: 171 }), g({ kg: 210.53 }), true, 0), false);
+  const e = (u, kg) => ({ u, id: 'dragonite', cp: 3210, hp: 170, iv: [12, 13, 11], lv: 50, sh: 0, cd: '2024-03-05', kg }), f = kg => ({ id: 'dragonite', cp: 3210, hp: 170, iv: [12, 13, 11], cd: '2024-03-05', kg, cand: [{ id: 'dragonite', name: 1 }] }), box = [e('a', 210.53), e('b', 198.34)]; assert.equal(B.matchScan(f(198.34), box).e.u, 'b'); assert.equal(B.matchScan(f(240.1), box).e, undefined); assert.equal(B.matchScan(f(198.84), box, new Set(['a'])).e.u, 'b'); assert.equal(B.matchScan({ ...f(210.53), iv: null }, box).e.u, 'a');
+});
+test('scanner: type icons settle forms that share every number', () => {
+  const W = 540, H = 1173, hy = W * .985, y = hy + W * .195, tie = () => ({ iv: [4, 12, 9], cp: 1377, hp: 141, exact: false, cand: [{ id: 'muk', name: 1, exact: true }, { id: 'muk_alolan', name: 1, exact: true }] }), veil = c => c.map((v, q) => v * .45 + [158, 18, 18][q] * .55), poison = [183, 99, 207], dark = [89, 87, 97];
+  for (const mix of [c => c, veil]) { const one = canvas(W, H); one.box(0, hy + 20, W, H, mix([255, 255, 255])); one.disc(W * .5303, y, W * .0303, mix(poison)); assert.equal(S.byType(tie(), S.readTypes(one, hy, 0)).cand[0].id, 'muk'); const two = canvas(W, H); two.box(0, hy + 20, W, H, mix([255, 255, 255])); two.disc(W * .4773, y, W * .0303, mix(poison)); two.disc(W * .5833, y, W * .0303, mix(dark)); const o = S.byType(tie(), S.readTypes(two, hy, 0)); assert.equal(o.cand[0].id, 'muk_alolan'); assert.equal(o.exact, true); }
+  assert.equal(S.byType(tie(), null).exact, false); const k = S.byType({ ...tie(), cand: [{ id: 'kyurem_black', name: 1, exact: true }, { id: 'kyurem_white', name: 1, exact: true }] }, null); assert.equal(k.exact, false); // same numbers, other attacks: ask
+});
+test('notes with gaps still to fill in are skipped', () => { assert.deepEqual(A.noteList('My main goal right now: ___\nLevel 50', []).add, ['Level 50']); });

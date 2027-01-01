@@ -3,9 +3,10 @@
 // from pixels; CP, HP, name, moves and catch date are read as text; Shadow comes from the magenta "Shadow Bonus" tags,
 // the Purify button or Frustration. Each read is then checked against the game's own CP formula and move lists.
 import { DB, sp, bare, family, candyKey } from './db.js';
-import { solve, cpFits } from './boxlogic.js';
+import { solve, cpFits, kgLike } from './boxlogic.js';
 import { RESTS } from './gesture.js';
 import { cpmAt } from './calc.js';
+import { newBand, findBand, unband, cpShapes, cpRead, cpPick, cpScore, newLook, look, join as pool, seen } from './cp.js';
 
 /* While Voice Control plays a gesture, iOS leaves a see-through grey dot wherever a finger last was, and it can sit on the
    HP bar or the attacks. The dots are a known size, shade and place (see RESTS), so what's under them can be brought back. */
@@ -28,9 +29,10 @@ const gray = (r, g, b) => { const a = Math.min(r, g, b), z = Math.max(r, g, b); 
 const green = (r, g, b) => g > 195 && r < 165 && b > 120 && b < 215 && g - r > 60;
 
 /* Find the Attack/Defense/HP bars. Returns {iv, box} or null. */
-export function readBars({ data, width: W, height: H }) {
+export function readBars(im, hint = null) { if (hint) { const b = bars3(im, Math.max(0, Math.floor((hint[0] - .02) * im.width)), Math.min(im.height, Math.ceil((hint[1] + .02) * im.width))); if (b) return b; } return bars3(im, Math.floor(im.height * .4), im.height * .985); }
+function bars3({ data, width: W }, from, to) {
   const rows = [], gap = Math.max(3, W * .022);
-  for (let y = Math.floor(H * .4); y < H * .985; y++) {
+  for (let y = from; y < to; y++) {
     let s = null, miss = 0;
     const end = () => { if (s && s.x1 - s.x0 > W * .22 && s.x1 - s.x0 < W * .62) rows.push({ y, ...s }); s = null; miss = 0; };
     for (let x = Math.floor(W * .04); x < W * .8; x++) {
@@ -60,14 +62,18 @@ const rest = (r, g, b) => { const a = Math.min(r, g, b), z = Math.max(r, g, b); 
 export function findHp({ data, width: W, height: H }) {
   const at = (x, y) => (y * W + x) * 4, y0 = Math.floor(H * .03), y1 = Math.floor(H * .74), xs = []; for (let k = 0; k <= 30; k++) xs.push(Math.round(W * (.262 + .476 * k / 30)));
   const cols = [Math.round(W * .235), Math.round(W * .765)]; let run = null, best = null;
-  const shut = () => { if (run) { const h = run.y1 - run.y0 + 1; if (h >= W * .0055 && h <= W * .024 && (!best || run.n > best.n)) best = run; run = null; } };
+  const white = y => { y = Math.round(y); let n = 0; if (y >= 0 && y < H) for (const x of xs) { const i = at(x, y); if (Math.min(data[i], data[i + 1], data[i + 2]) > 205) n++; } return n > 20; }; // it lies on the white card; a green Pokémon doesn't
+  const shut = () => { if (run) { const h = run.y1 - run.y0 + 1; if (h >= W * .0055 && h <= W * .024 && (!best || run.n > best.n) && white(run.y0 - W * .009) && white(run.y1 + W * .009)) best = run; run = null; } };
   for (let y = y0; y < y1; y++) {
     let i = at(xs[0], y), n = 0, bad = 0, tail = false; const ok = full(data[i], data[i + 1], data[i + 2]);
     if (ok) for (const x of xs) { i = at(x, y); if (full(data[i], data[i + 1], data[i + 2])) { if (tail) bad++; n++; } else if (rest(data[i], data[i + 1], data[i + 2])) tail = true; else bad++; }
     const out = ok && cols.some(x => { const k = at(x, y); return full(data[k], data[k + 1], data[k + 2]); });
     if (ok && bad < 3 && !out) { if (run) { run.y1 = y; run.n = Math.max(run.n, n); } else run = { y0: y, y1: y, n }; } else shut();
   }
-  shut(); return best ? { y: (best.y0 + best.y1) / 2 } : null;
+  shut(); if (best) return { y: (best.y0 + best.y1) / 2 };
+  /* Fainted: the bar is all light grey, a shade darker than the card around it. */
+  const lo = (x, y) => { const i = at(x, y); return Math.min(data[i], data[i + 1], data[i + 2]); }; let s = -1, m = 0;
+  for (let y = y0; y < y1; y++) { const card = Math.min(lo(cols[0], y), lo(cols[1], y)), on = card > 226 && xs.every(x => { const i = at(x, y), v = lo(x, y); return v < card - 9 && v > card - 45 && rest(data[i], data[i + 1], data[i + 2]); }); if (on && s < 0) { s = y; m = 0; } if (on) m = Math.max(m, lo(xs[15], y)); if (!on && s >= 0) { const h = y - s, clean = q => q > 0 && q < H && xs.filter(x => lo(x, q) > m + 5).length > 24; if (h >= W * .0045 && h <= W * .02 && clean(s - 3) && clean(y + 3)) return { y: (s + y - 1) / 2, out: true }; s = -1; } } return null;
 }
 /* Mid-swipe the same bar sits off-centre. Seeing one means the next card belongs to another Pokémon. */
 export function sliding({ data, width: W, height: H }) {
@@ -135,7 +141,7 @@ export function gauge({ data, width: W, height: H }, hy, lucky, dbg) {
 }
 const cv = (w, h) => { const c = document.createElement('canvas'); c.width = Math.round(w); c.height = Math.round(h); return c; };
 function shrink(src, w0, h0, W) { const k = Math.min(1, W / w0), c = cv(w0 * k, h0 * k), x = c.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, c.width, c.height); return c; }
-const thumb = (c, q) => { const t = shrink(c, c.width, c.height, 160), u = t.toDataURL('image/jpeg', q); t.width = t.height = 0; return u; };
+const thumb = (c, q, w = 160) => { const t = shrink(c, c.width, c.height, w), u = t.toDataURL('image/jpeg', q); t.width = t.height = 0; return u; };
 /* Crop, upscale and threshold to black text on white. */
 function crop(src, sx, sy, sw, sh, test, target = 90) {
   const k = target / sh, p = 14, c = cv(sw * k + 2 * p, target + 2 * p), x = c.getContext('2d', { willReadFrequently: true }); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.imageSmoothingQuality = 'high'; x.drawImage(src, sx, sy, sw, sh, p, p, sw * k, target);
@@ -164,7 +170,7 @@ async function engine() {
     const w = await Tesseract.createWorker('eng', 1, { workerPath: base + 'worker.min.js', corePath: base, langPath: base.replace(/\/$/, ''), workerBlobURL: false, gzip: true });
     let mode = ''; const run = async (m, psm, list, c) => { if (mode !== m) { await w.setParameters({ tessedit_pageseg_mode: psm, tessedit_char_whitelist: list }); mode = m; } const t = (await w.recognize(c)).data.text; c.width = c.height = 0; return t; }; // iPhones cap canvas memory, so each one is let go
     return {
-      num: c => run('n', '7', 'CPHcp0123456789/ ', c), dots: c => run('o', '7', '0123456789.', c), commas: c => run('k', '7', '0123456789,', c), word: c => run('w', '7', '', c), block: c => run('b', '6', '', c),
+      num: c => run('n', '7', 'CPHcp0123456789/ ', c), dots: c => run('o', '7', '0123456789.', c), commas: c => run('k', '7', '0123456789,', c), kilo: c => run('g', '7', '0123456789.kg', c), word: c => run('w', '7', '', c), block: c => run('b', '6', '', c),
       digits: async c => (await run('d', '7', '0123456789', c)).replace(/\D/g, '')
     };
   })().catch(e => { eng = null; throw e; });
@@ -240,6 +246,35 @@ export async function readTags(src, hpY, known) {
   }
   return [...out];
 }
+/* Its weight, left of the types. Two Pokémon almost never share one, so it says whether two pictures show the same Pokémon,
+   even among a row of twins. Tags push it down a line at a time. The appraisal covers it when there are two rows of tags. */
+const KG = [.2, .288, .376, .464];
+export async function readKg(src, hpY, first = null, bars = null) { // bars: where the appraisal starts, so what its medal covers isn't read
+  const E = await engine(), W = src.width, g = src.getContext('2d', { willReadFrequently: true }), x0 = Math.round(W * .06), w = Math.round(W * .235), h = Math.round(W * .046), tries = KG.map((_, i) => i); if (first !== null) tries.sort((a, b) => (b === first) - (a === first));
+  for (const i of tries) {
+    const y = Math.round(hpY + W * KG[i] - h / 2); if (y + h > src.height || y < 0 || (bars && hpY + W * (KG[i] + .02) > bars - W * .322)) continue; const d = g.getImageData(x0, y, w, h).data, l = []; for (let k = 0; k < d.length; k += 4) l.push(.3 * d[k] + .59 * d[k + 1] + .11 * d[k + 2]); const s = [...l].sort((a, b) => a - b), lo = s[Math.floor(s.length * .015)], hi = s[Math.floor(s.length * .7)]; if (hi - lo < 34) continue;
+    const ink = l.filter(v => v < (lo + hi) / 2).length / l.length; if (ink < .02 || ink > .32) continue; // a coloured tag, or nothing
+    const cut = lo + (hi - lo) * .52, soft = lo + (hi - lo) * .7, t = (await E.kilo(crop(src, x0, y, w, h, (r, q, b) => { const v = .3 * r + .59 * q + .11 * b; return v < cut ? 0 : v < soft ? 128 : 255; }, 72))).replace(/\s/g, ''), m = t.match(/(\d{1,5}(?:\.\d{1,2})?)k/i), n = m && (/\./.test(m[1]) || m[1].length < 4 ? +m[1] : +m[1] / 100); if (n > 0) return { kg: n, row: i }; // a lost decimal point
+  } return null;
+}
+/* The coloured type icons beside the weight tell regional forms apart: many share every number with the usual form.
+   One type sits in the middle, two sit either side of it. The red of the appraisal is worked out from the card beside them. */
+const SLOT = [.4773, .5303, .5833], VEIL = [158, 18, 18];
+export function readTypes({ data, width: W, height: H }, hpY, row) {
+  const y = hpY + W * (KG[row] - .005), px = (x, Y) => { const i = (Math.round(Y) * W + Math.round(x)) * 4; return [data[i], data[i + 1], data[i + 2]]; }; if (y + W * .04 > H) return null; const bg = px(W * .43, y), a = Math.min(.85, Math.max(0, (255 - bg[1]) / (255 - VEIL[1])));
+  const seen = SLOT.map(sx => { const l = []; for (let k = 0; k < 24; k++) { const t = k * Math.PI / 12; for (const r of [.0215, .0245]) l.push(px(W * (sx + r * Math.cos(t)), y + W * r * Math.sin(t))); } const m = [0, 1, 2].map(q => l.map(p => p[q]).sort((p, z) => p - z)[l.length >> 1]), near = l.filter(p => Math.hypot(p[0] - m[0], p[1] - m[1], p[2] - m[2]) < 26).length / l.length; return near > .62 && Math.max(...m) > 70 ? m.map((v, q) => Math.max(0, Math.min(255, (v - a * VEIL[q]) / (1 - a)))) : null; });
+  return seen.some(Boolean) ? { seen, k: 1 - a } : null;
+}
+/* How badly a set of types fits the icons that show. 0 is perfect. The leader's hair can cover one or two. */
+export function typeGap(t, types) { const gap = l => { let s = 0, n = 0; t.seen.forEach((c, i) => { if (!c) return; const e = l[i]; if (!e) return; n++; s += Math.min(160, Math.hypot(c[0] - e[0], c[1] - e[1], c[2] - e[2])); }); return n ? s : 1e3; }, w = [255, 255, 255], c = types.map(x => TINT[x]); return c.length < 2 ? gap([w, c[0], w]) : gap([c[0], null, c[1]]); }
+/* Several forms fit every number. Their types usually say which one it is; forms with the same types and numbers are as good as equal,
+   apart from those whose attacks differ. */
+const TWINS = /^(kyurem_(black|white)|genesect)/;
+export function byType(o, t) {
+  if (o.exact || !o.iv || !o.cp || !o.cand?.length) return o; const top = o.cand[0], l = o.cand.filter(c => c.exact && c.name > .5 && c.name >= top.name - .03); if (l.length < 2 || !top.exact) return o; const key = c => sp(c.id).types.join(), kinds = new Set(l.map(key)); let keep = l;
+  if (kinds.size > 1) { if (!t) return o; const s = [...kinds].map(k => [typeGap(t, k.split(',')), k]).sort((a, b) => a[0] - b[0]); if (s[0][0] > 140 || s[1][0] - s[0][0] < 36) return o; keep = l.filter(c => key(c) === s[0][1]); }
+  if (keep.length > 1 && keep.some(c => TWINS.test(c.id))) return o; o.cand = [...keep, ...o.cand.filter(c => !keep.includes(c))]; o.exact = true; return o;
+}
 /* The game's “Tag 1 Pokémon” screen: one coloured dot and a name per row. */
 export async function readTagList(file) {
   const url = URL.createObjectURL(file); try {
@@ -293,104 +328,144 @@ const inside = (a, b) => { let i = 0; for (const c of b) if (c === a[i]) i++; re
 /* How far a level sits along the gauge. It runs to level 50, or to a lower cap for a trainer below level 40, so it's only trusted while it agrees with CPs that were read in full. */
 const trust = { yes: 0, no: 0 }, along = lv => (cpmAt(lv) - cpmAt(1)) / (cpmAt(50) - cpmAt(1));
 const vouch = (g, lv) => { if (g != null && lv) Math.abs(along(lv) - g) < .008 ? trust.yes++ : trust.no++; };
-async function identify(big, hpY, iv, lucky, reads = [], g = null) {
-  const t = await readText(big, hpY, lucky), done = (cand, cp, exact) => ({ hp: t.hp, text: t.text, cand, cp, exact, alts: null }), clean = r => r.length > 1 && r.length < 6 && r[0] !== '0'; let half = null;
-  for (const th of [232, 246, 215, -14, 198]) {
-    const r = await t.cpAt(th); if (r.length < 2) continue; reads.push(r); if (!iv) { if (clean(r) && reads.filter(x => x === r).length > 1) return done(solve({ cp: +r, hp: t.hp, iv, text: t.text }), +r, false); continue; }
-    for (const v of new Set([r, r.slice(1), r.slice(0, -1)])) { if (!clean(v)) continue; const cand = solve({ cp: +v, hp: t.hp, iv, text: t.text }); if (!cand[0]?.exact || !(cand[0].name > .5 || !t.text || cand.filter(c => c.exact).length === 1 && v === r)) continue; if (v === r) { vouch(g, cand[0].lv); return done(cand, +v, sure(cand)); } half ||= done(cand, +v, sure(cand)); }
+/* Only the Pokémon that's your buddy right now goes past level 50. Once it's been seen, nobody else can. */
+let boosted = null;
+async function identify(big, hpY, iv, lucky, { reads = [], g = null, eye = newLook(), known = null, buddy = false, who = '' } = {}) {
+  const t = known || await readText(big, hpY, lucky), m = seen(eye), nm = who || t.text, against = cp => !!m && m.fit > .5 && cpScore(m, cp) < m.fit - .12, done = (cand, cp, exact) => ({ hp: t.hp, text: t.text, cand, cp, exact, alts: null }), clean = r => r.length > 1 && r.length < 6 && r[0] !== '0'; const clear = cpRead(m); let half = null;
+  /* Every digit can be seen: the shapes alone settle it. */
+  if (clear) { const cand = solve({ cp: clear, hp: t.hp, iv, text: nm }); if (!iv) return done(cand, clear, false); if (cand[0]?.exact && (cand[0].name > .5 || !nm || cand.filter(c => c.exact).length === 1)) { vouch(g, cand[0].lv); if (cand[0].lv > 50) boosted ||= clear; return done(cand, clear, sure(cand)); } }
+  /* Some are hidden. Name, HP and IVs leave only a few possible CPs, and what shows of the digits tells those apart. */
+  const base = iv ? solve({ cp: null, hp: t.hp, iv, text: nm }) : [], fam = base.filter(c => c.alt?.length && c.name >= Math.max(.6, base[0].name - .05)).slice(0, 6), all = fam.flatMap(c => c.alt).filter(x => x[0] <= 50 || !boosted || boosted === x[1]), alts = [...new Set(all.map(x => x[1]))].sort((a, b) => a - b), trusts = g != null && trust.no <= trust.yes, off = cp => Math.min(...all.filter(x => x[1] === cp).map(x => Math.abs(along(Math.min(50, x[0])) - g)));
+  if (iv && alts.length) { const p = cpPick(m, alts); if (p && (p.s > .5 || p.lead > .1) && !(trusts && off(p.cp) > .03 && p.lead < .2)) { const cand = solve({ cp: p.cp, hp: t.hp, iv, text: nm }); if (cand[0]?.exact) { if (p.lead > .1) vouch(g, cand[0].lv); if (cand[0].lv > 50 && p.lead > .1) boosted ||= p.cp; return { ...done(cand, p.cp, sure(cand)), alts }; } } }
+  /* The digits as text, for numbers the shapes can't place. */
+  const beaten = cp => !!m && alts.some(a => a !== cp && cpScore(m, a) > Math.max(.5, cpScore(m, cp) + .12)); for (const th of [232, 246, 215, -14, 198]) { // text that reads well loses only to another possible CP that fits the picture better
+    const r = t.cpAt ? await t.cpAt(th) : ''; if (r.length < 2) continue; reads.push(r); if (!iv) { if (clean(r) && reads.filter(x => x === r).length > 1) return done(solve({ cp: +r, hp: t.hp, iv, text: nm }), +r, false); continue; }
+    for (const v of new Set([r, r.slice(1), r.slice(0, -1)])) { if (!clean(v)) continue; const cand = solve({ cp: +v, hp: t.hp, iv, text: nm }); if (!cand[0]?.exact || !(cand[0].name > .5 || !nm || cand.filter(c => c.exact).length === 1 && v === r)) continue; if (beaten(+v)) continue; if (v === r) { vouch(g, cand[0].lv); return done(cand, +v, sure(cand)); } half ||= done(cand, +v, sure(cand) && cand[0].name > .85 && !against(+v)); }
   }
   if (half) return half;
-  if (!iv) { const n = reads.filter(clean).sort((a, b) => reads.filter(x => x === b).length - reads.filter(x => x === a).length || b.length - a.length)[0]; return done(solve({ cp: null, hp: t.hp, iv, text: t.text }), n ? +n : null, false); }
-  /* Some digits stayed hidden. Name, HP and IVs leave only a few possible CPs: keep the one the visible digits fit. */
-  const base = solve({ cp: null, hp: t.hp, iv, text: t.text }), fam = base.filter(c => c.alt?.length && c.name >= Math.max(.6, base[0].name - .05)).slice(0, 4), all = fam.flatMap(c => c.alt), near = g != null && trust.no <= trust.yes ? all.map(x => [x[1], Math.abs(along(x[0]) - g)]).filter(x => x[1] < .0085).sort((a, b) => a[1] - b[1]) : [], alts = [...new Set((near.length ? near : all.map(x => [x[1]])).map(x => x[0]))].sort((a, b) => a - b);
-  const votes = alts.map(cp => [cp, Math.max(0, ...reads.map(r => { const c = String(cp); return r === c ? 9 : inside(r, c) ? r.length : r.length > 2 && inside(r.slice(1), c) ? r.length - 1 : 0; }))]).sort((a, b) => b[1] - a[1]), top = votes[0], win = top && top[1] > 1 && !(votes[1]?.[1] >= top[1]);
+  if (!iv) { const n = reads.filter(clean).sort((a, b) => reads.filter(x => x === b).length - reads.filter(x => x === a).length || b.length - a.length)[0]; return done(solve({ cp: null, hp: t.hp, iv, text: nm }), n ? +n : null, false); }
+  /* Last, the level gauge. It's close to exact, so the nearest level wins when the digits can't decide. Level 51 sits on the same spot as 50. */
+  const near = trusts ? all.map(x => [x[1], Math.abs(along(Math.min(50, x[0])) - g)]).filter(x => x[1] < .0085).sort((a, b) => a[1] - b[1]) : [], left = near.length ? [...new Set(near.map(x => x[0]))].sort((a, b) => a - b) : alts;
+  const votes = left.map(cp => [cp, Math.max(0, ...reads.map(r => { const c = String(cp); return r === c ? 9 : inside(r, c) ? r.length : r.length > 2 && inside(r.slice(1), c) ? r.length - 1 : 0; }))]).sort((a, b) => b[1] - a[1]), top = votes[0], win = top && top[1] > 1 && !(votes[1]?.[1] >= top[1]);
   /* The gauge gives one CP per form, and its attacks can say which form it is. */
-  const forms = near.length ? fam.map(c => { const l = c.alt.map(x => [Math.abs(along(x[0]) - g), x[1]]).sort((a, b) => a[0] - b[0]); return l[0]?.[0] < .0085 && !(l[1]?.[0] < l[0][0] + .0016) ? { id: c.id, cp: l[0][1] } : null; }).filter(Boolean) : [];
-  const extra = forms.length > 1 || (forms.length && !votes.some(v => v[1] > 1)) ? { forms, iv0: iv } : {};
-  /* It's close to exact, so the nearest level wins when the digits can't decide. */
-  const pick = win ? top[0] : near.length && (near.length === 1 || near.find(x => x[0] !== near[0][0])?.[1] > near[0][1] + .0016) ? near[0][0] : null;
-  if (pick || alts.length === 1) { const cp = pick || alts[0], cand = solve({ cp, hp: t.hp, iv, text: t.text }); return { ...done(cand, cp, sure(cand) && (win && !near.length ? top[1] > 2 : true)), alts, ...extra }; }
-  return { ...done(base, null, false), alts, ...extra };
+  const forms = near.length ? fam.map(c => { const l = c.alt.map(x => [Math.abs(along(Math.min(50, x[0])) - g), x[1]]).sort((a, b) => a[0] - b[0]); return l[0]?.[0] < .0085 && !(l[1]?.[0] < l[0][0] + .0016) ? { id: c.id, cp: l[0][1] } : null; }).filter(Boolean) : [];
+  const extra = forms.length > 1 || (forms.length && !votes.some(v => v[1] > 1)) ? { forms, iv0: iv } : {}, one = near.length && (near.length === 1 || near.find(x => x[0] !== near[0][0])?.[1] > near[0][1] + .0016);
+  const pick = win ? top[0] : one ? near[0][0] : null, only = alts.length === 1 && !against(alts[0]) ? alts[0] : null, cp = pick && !against(pick) ? pick : only;
+  if (cp) { const cand = solve({ cp, hp: t.hp, iv, text: nm }), capped = buddy && cand[0]?.lv >= 50; return { ...done(cand, cp, sure(cand) && fam.length < 2 && cand[0].name > .85 && !capped && (win && !near.length ? top[1] > 2 : true)), alts: alts.slice(0, 8), ...extra }; }
+  return { ...done(base, null, false), alts: left.slice(0, 8), ...extra };
 }
 /* Forms that share stats, such as Black and White Kyurem, are told apart by the moves they know. */
 export function settle(o) {
-  if (o.forms?.length && (o.mv || []).filter(Boolean).length > 1) { const can = o.forms.filter(f => { const p = sp(f.id), all = [...p.fastMoves, ...p.chargedMoves, ...(p.extraChargedMoves || []), 'FRUSTRATION', 'RETURN']; return o.mv.filter(Boolean).every(m => all.includes(m)); }), cps = new Set(can.map(f => f.cp)); if (cps.size === 1 && (!o.cp || !can.some(f => f.id === o.cand[0]?.id))) { o.cp = can[0].cp; o.cand = solve({ cp: o.cp, hp: o.hp, iv: o.iv0, text: o.text }); o.exact = sure(o.cand); delete o.forms; } }
+  if (o.forms?.length && (o.mv || []).filter(Boolean).length > 1) { const can = o.forms.filter(f => { const p = sp(f.id), all = [...p.fastMoves, ...p.chargedMoves, ...(p.extraChargedMoves || []), 'FRUSTRATION', 'RETURN']; return o.mv.filter(Boolean).every(m => all.includes(m)); }), cps = new Set(can.map(f => f.cp)); if (cps.size === 1 && (!o.cp || !can.some(f => f.id === o.cand[0]?.id))) { o.cp = can[0].cp; o.cand = solve({ cp: o.cp, hp: o.hp, iv: o.iv0, text: o.who || o.text }); o.exact = sure(o.cand); delete o.forms; } }
   const mv = (o.mv || []).filter(Boolean); if (o.exact || mv.length < 2 || !o.cand?.length) return o; const ex = o.cand.filter(c => c.exact), pool = ex.length ? ex : o.cand.filter(c => c.name > .9), knows = c => { const p = sp(c.id), all = [...p.fastMoves, ...p.chargedMoves, ...(p.extraChargedMoves || []), 'FRUSTRATION', 'RETURN']; return mv.every(m => all.includes(m)); }, fit = pool.filter(knows);
   if (fit.length && fit.length < pool.length) { o.cand = [...fit, ...o.cand.filter(c => !fit.includes(c))]; } if (fit.length === 1 && fit[0].exact && fit[0].name > .5) o.exact = true; return o;
 }
-/* A nickname hides the species. The appraisal text names it, which can settle what the CP formula left open. */
-async function named(big, bars, r) {
-  const st = await readStory(big, bars), out = { cd: st.cd }; if (!st.who) return out; const cand = r.cp ? solve({ cp: r.cp, hp: r.hp, iv: bars.iv, text: st.who }) : solve({ cp: null, hp: r.hp, iv: bars.iv, text: st.who });
-  if (cand[0]?.name > .7) { out.cand = cand; out.exact = !!cand[0].exact && sure(cand); out.who = st.who; } return out;
-}
+/* The appraisal's text names the species even when a nickname hides it. Only trusted when it's clearly a Pokémon's name. */
+const fitsName = o => solve({ cp: null, hp: null, iv: null, text: o.who }).some(c => c.id === o.cand?.[0]?.id && c.name > .8);
+const whoIs = t => { if (!t) return ''; const c = solve({ cp: null, hp: null, iv: null, text: t }); return c[0]?.name > .85 ? t : ''; };
 const idsOf = r => { const c = (r?.cand || []).filter(x => x.exact || x.name > .6).slice(0, 3); return [...new Set(c.flatMap(x => [x.id]))]; };
 /* Everything one still image shows. Missing parts stay undefined so several images of one Pokémon can be joined. */
 export async function readStill(src, w0, h0, { tags = [] } = {}) {
   const big = shrink(src, w0, h0, 1080); undotCanvas(big); const bars = readBars(pic(big)), small = shrink(big, big.width, big.height, 540), im = pic(small), k = big.width / small.width, hb = findHp(im), out = { iv: bars?.iv || null, hp: null, cp: null, text: '', cand: [], exact: false, alts: null };
-  const tab = !bars && findTabs(im, hb ? hb.y + small.width * .3 : 0); if (!hb && !bars && !tab) return { ...out, thumb: null };
-  if (hb) { const hy = hb.y * k, lucky = isLucky(im, hb.y); Object.assign(out, await identify(big, hy, bars?.iv, lucky, [], gauge(im, hb.y, lucky))); if (lucky) out.lk = 1; if (isBuddy(im, hb.y, lucky)) out.bb = 1; const mk = await readMark(big, hy, lucky, out.text); if (mk) out.mk = mk; if (shadowPage(im, hb.y)) out.sh = 1; const cd = await readBadge(big, hy); if (cd) out.cd = cd; if (bars) { const n = await named(big, bars, out); if (n.cd) out.cd = n.cd; if (n.cand && !out.exact) Object.assign(out, { cand: n.cand, exact: n.exact }); } }
+  const tab = !bars && findTabs(im, hb ? hb.y + small.width * .3 : 0); let types = null; if (!hb && !bars && !tab) return { ...out, thumb: null };
+  if (!hb && bars) { const st = await readStory(big, bars); out.gym = 1; if (st.cd) out.cd = st.cd; out.cand = solve({ cp: null, hp: null, iv: bars.iv, text: st.who }); out.thumb = thumb(big, .7); return out; } // it's in a Gym
+  if (hb) {
+    const hy = hb.y * k, lucky = isLucky(im, hb.y), eye = newLook(); look(eye, cpShapes(src, w0, hb.y * w0 / small.width, lucky, null)); if (lucky) out.lk = 1; if (isBuddy(im, hb.y, lucky)) out.bb = 1;
+    if (bars) { const st = await readStory(big, bars); if (st.cd) out.cd = st.cd; out.who = whoIs(st.who); } Object.assign(out, await identify(big, hy, bars?.iv, lucky, { g: gauge(im, hb.y, lucky), eye, buddy: out.bb, who: out.who })); const kg = await readKg(big, hy, null, bars?.y0); if (kg) { out.kg = kg.kg; types = readTypes(im, hb.y, kg.row); }
+    const mk = await readMark(big, hy, lucky, out.text); if (mk) out.mk = mk; if (shadowPage(im, hb.y)) out.sh = 1; if (!out.cd) { const cd = await readBadge(big, hy); if (cd) out.cd = cd; }
+  }
   if (!bars) { const st = findStrip(im, hb ? hb.y : 0); if (st) { const r = await readStrip(big, st, k, true); if (r.cd && !out.cd) out.cd = r.cd; if (r.dust) out.dust = r.dust; const cy = await readCandy(big, st, k); if (cy) out.candy = cy; } }
   if (tab) { const m = await readMoves(big, im, tab, idsOf(out)); if (m.mv?.some(Boolean)) out.mv = m.mv; if (m.shadow) out.sh = 1; else if (m.purified) out.sh = 2; else if (m.end && !tab.pvp && out.mv) out.sh = 0; }
   if (hb) { const t = await readTags(big, hb.y * k, tags); if (t.length) { out.tg = t; fromTags(out); } } if (!bars && purifyButton(im, hb ? hb.y : 0)) out.sh = 1;
-  out.thumb = thumb(big, .7); big.width = big.height = small.width = small.height = 0; return settle(out);
+  out.thumb = thumb(big, .7); big.width = big.height = small.width = small.height = 0; return byType(settle(out), types);
 }
 export async function readFile(file, opt) {
   const url = URL.createObjectURL(file);
   try { const im = new Image(); im.src = url; await im.decode(); return await readStill(im, im.naturalWidth, im.naturalHeight, opt); } finally { URL.revokeObjectURL(url); }
 }
 /* Screen recording. Steps through, waits for each view to settle and joins all views of one Pokémon.
-   Scrolling keeps the card centred; a swipe moves it sideways, and that is what starts the next one. */
+   Scrolling keeps the card centred; a swipe moves it sideways, and the next Pokémon always opens at the top of its page.
+   So a new one can only start at the top, and its weight says whether two views are the same one. */
 const GLIDE = 40;
+/* Are these two reads one Pokémon? p came before; near means they were next to each other. */
+export function samePokemon(p, q, near, looks = 1) {
+  const a = p.out, b = q.out, dex = x => sp(x.cand?.[0]?.id)?.dex, iv = !a.iv || !b.iv || a.iv.join() === b.iv.join(), kin = !dex(a) || !dex(b) || dex(a) === dex(b), cp = !a.cp || !b.cp || a.cp === b.cp;
+  if (!!p.gym !== !!q.gym) return false; if (p.gym) return iv && kin && a.cd === b.cd && near; if ((a.hp && b.hp && a.hp !== b.hp) || !iv) return false;
+  if (a.kg && b.kg) return a.kg === b.kg ? kin : near && kin && cp && a.hp === b.hp && !!(a.iv && b.iv) !== true && kgLike(a.kg, b.kg) && looks < .1; // one digit misread
+  if (!a.hp || !b.hp || (!kin && looks > .1) || !(cp || (!(a.iv && b.iv) && (cpFits(a.cp, b.cp) || cpFits(b.cp, a.cp))))) return false;
+  const both = a.iv && b.iv; if (!both && !near) return false; if (a.cd && b.cd && p.story === q.story ? a.cd !== b.cd : both && p.seen > 3 && q.seen > 3 && !q.back) return false; // two real twins: different dates, or both on screen a good while
+  return both || !a.mv?.some(Boolean) || !b.mv?.some(Boolean) || a.mv.join() === b.mv.join();
+}
 export async function readVideo(file, { onfound, ondrop, onprogress, ondust, oncandy, stopped, tags = [], from = 0, step = .2 }) {
-  const v = document.createElement('video'), url = URL.createObjectURL(file); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = url;
+  boosted = null; const v = document.createElement('video'), url = URL.createObjectURL(file); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = url;
   await new Promise((ok, no) => { v.onloadeddata = ok; v.onerror = () => no(new Error('This recording could not be opened in the browser.')); v.load(); });
   const seek = t => new Promise(ok => { const d = setTimeout(ok, 3000); v.onseeked = () => { clearTimeout(d); ok(); }; v.currentTime = t; });
-  const W = 540, c = cv(W, W * v.videoHeight / v.videoWidth), x = c.getContext('2d', { willReadFrequently: true }), kB = Math.min(1080, v.videoWidth) / W, end = v.duration;
-  /* A small brightness map of the name and HP, to tell whether two frames show the same Pokémon. */
-  const sigOf = (d, hy) => { const o = [], y0 = Math.floor(hy - W * .11), y1 = Math.floor(hy + W * .06); for (let gy = 0; gy < 8; gy++) for (let gx = 0; gx < 30; gx++) { let s = 0, n = 0; for (let y = y0 + (y1 - y0) * gy / 8 | 0; y < y0 + (y1 - y0) * (gy + 1) / 8; y++) for (let k = W * (.16 + .66 * gx / 30) | 0; k < W * (.16 + .66 * (gx + 1) / 30); k++) { const i = (y * W + k) * 4; if (d[i] !== undefined) { s += Math.min(170, .3 * d[i] + .59 * d[i + 1] + .11 * d[i + 2]); n++; } } o.push(n ? s / n : 0); } return o; };
-  const far = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]) > 20 ? 1 : 0; return s / a.length; };
-  let prev = null, cur = null, moved = false, swiped = false, past = [], dust = null, dustTry = 0; const jars = new Map();
-  const count = () => past.filter(p => !p.gone).length, one = cv(W * kB, W * kB * v.videoHeight / v.videoWidth), ox = one.getContext('2d', { willReadFrequently: true }), still = () => { ox.imageSmoothingQuality = 'high'; ox.drawImage(v, 0, 0, one.width, one.height); undotCanvas(one); return one; };
-  const fresh = sg => ({ sg, key: '', id: Symbol(), tries: 0, mvT: 0, seen: 0, reads: [], strips: 0, out: { iv: null, hp: null, cp: null, text: '', cand: [], exact: false, alts: null } });
-  const useful = o => o.iv || o.mv || o.sh !== undefined && o.text;
-  const emit = () => { if (!useful(cur.out)) return; settle(cur.out); if (!past.includes(cur)) past.push(cur); twin(); onfound({ ...cur.out, at: cur.t, story: cur.story }, cur.id); };
-  /* Swiping back shows a Pokémon again. Same species, HP, IVs and catch date nearby means it is the same one. */
+  const W = 540, c = cv(W, W * v.videoHeight / v.videoWidth), x = c.getContext('2d', { willReadFrequently: true }), kB = Math.min(1080, v.videoWidth) / W, end = v.duration, band = newBand();
+  /* Where the ink of the name and the HP numbers is, to tell whether two frames show the same Pokémon. 0 is the same, 1 is nothing alike. */
+  const sigOf = (d, hy, open = false) => { const o = [], row = (x0, x1, y0, y1, cw, ch) => { const l = []; for (let y = y0; y < y1; y += ch) for (let X = x0; X < x1; X += cw) { let n = 0; for (let j = 0; j < ch; j++) for (let i = 0; i < cw; i++) { const p = (Math.round(hy + y + j) * W + X + i) * 4; if (.3 * d[p] + .59 * d[p + 1] + .11 * d[p + 2] < 150) n++; } l.push(n / cw / ch); } o.push(l); }; row(80, 440, -64, -14, 6, 10); row(196, 344, 11, 37, 4, 7); if (kgRow !== null) { const y0 = Math.round(hy + W * KG[kgRow]) - 10, l = []; let top = 0; for (let y = y0; y < y0 + 21; y++) for (let X = 33; X < 163; X++) { const p = (y * W + X) * 4, v = .3 * d[p] + .59 * d[p + 1] + .11 * d[p + 2] || 0; l.push(v); if (v > top) top = v; } const m = []; for (let y = 0; y < 21; y += 7) for (let X = 0; X < 130; X += 5) { let n = 0; for (let j = 0; j < 7; j++) for (let i = 0; i < 5; i++) if (l[(y + j) * 130 + X + i] < top * .75) n++; m.push(n / 35); } o.push(m); } o.v = open; o.r = kgRow; return o; }; // the third part is its weight, which twins don't share
+  const far = (a, b, from = 0) => { if (!a || !b) return 1; let m = 0; for (let k = from; k < (a[2] && b[2] && a.v === b.v && a.r === b.r ? 3 : 2); k++) { let s = 0, n = 0; for (let i = 0; i < a[k].length; i++) { const p = a[k][i], q = b[k][i] || 0; s += Math.max(0, Math.abs(p - q) - .12); n += Math.max(p, q); } m = Math.max(m, s / Math.max(3, n)); } return m; };
+  let prev = null, cur = null, pend = null, box = null, hint = null, now = 0, drawnAt = -1, past = [], dust = null, dustTry = 0, kgRow = null; const jars = new Map();
+  const count = () => past.filter(p => !p.gone).length, one = cv(W * kB, W * kB * v.videoHeight / v.videoWidth), ox = one.getContext('2d', { willReadFrequently: true }), peak = cv(one.width, one.width * .34), tx = peak.getContext('2d', { willReadFrequently: true }); // peak: the strip with the CP, as it was filmed
+  const still = () => { if (drawnAt === now) return one; drawnAt = now; ox.imageSmoothingQuality = 'high'; ox.drawImage(v, 0, 0, one.width, one.height); tx.drawImage(one, 0, 0); undotCanvas(one); if (box) { const w = one.width, px = Math.floor(box.x0 * w), py = Math.floor(box.y0 * w), im = ox.getImageData(px, py, Math.ceil((box.x1 - box.x0) * w) + 2, Math.ceil((box.y1 - box.y0) * w) + 2); unband(im, w, box, px, py); ox.putImageData(im, px, py); } return one; };
+  const start = (sg, t) => { cur = { sg, t, key: '', id: Symbol(), tries: 0, mvT: 0, seen: 0, kgT: 0, reads: [], eye: newLook(), strips: 0, out: { iv: null, hp: null, cp: null, text: '', cand: [], exact: false, alts: null } }; pend = null; }, swipe = () => { pend ||= {}; prev = null; };
+  const useful = o => o.iv || o.mv || (o.sh !== undefined && o.text);
+  const emit = () => { if (!useful(cur.out)) return; byType(settle(cur.out), cur.types); if (!past.includes(cur)) past.push(cur); twin(); onfound({ ...cur.out, at: cur.t, story: cur.story, ...(cur.gym ? { gym: 1 } : {}) }, cur.id); };
+  /* Swiping back shows a Pokémon again, and a page can come before or after its appraisal. */
   function twin() {
-    const o = cur.out; for (const p of past.slice(-9)) {
-      if (p === cur || p.gone) continue; const q = p.out; if (o.hp !== q.hp || !o.hp || (o.iv && q.iv && o.iv.join() !== q.iv.join()) || (o.cp && q.cp && o.cp !== q.cp && !(!(o.iv && q.iv) && (cpFits(o.cp, q.cp) || cpFits(q.cp, o.cp)))) || (sp(o.cand[0]?.id)?.dex !== sp(q.cand[0]?.id)?.dex && far(p.sg, cur.sg) > .06)) continue;
-      const both = o.iv && q.iv; if (!both && !((cur.back || cur.near) && p === past.filter(z => !z.gone && z !== cur).pop())) continue;
-      if (o.cd && q.cd && cur.story === p.story ? o.cd !== q.cd : both && p.seen > 3 && cur.seen > 3 && !cur.back) continue; // two real twins: different dates, or both on screen a good while
-      if (!both && o.mv?.some(Boolean) && q.mv?.some(Boolean) && o.mv.join() !== q.mv.join()) continue;
-      const best = o.exact || !q.exact ? { ...q, ...o } : { ...o, ...q }; for (const k of ['mv', 'sh', 'lk', 'bb', 'sy', 'mk', 'cp', 'iv']) best[k] = o[k] ?? q[k]; best.cp = o.exact || !q.exact ? o.cp ?? q.cp : q.cp; best.cd = cur.story ? o.cd : p.story ? q.cd : o.cd || q.cd; p.gone = true; ondrop?.(p.id); if (o.tg || q.tg) best.tg = [...new Set([...(o.tg || []), ...(q.tg || [])])]; cur.g ??= p.g; cur.out = best; cur.seen += p.seen; cur.done ||= p.done; cur.story ||= p.story; return;
+    const o = cur.out, live = past.filter(p => !p.gone && p !== cur), last = live[live.length - 1]; for (const p of live.slice(-9)) {
+      if (!samePokemon(p, cur, p === last, far(p.sg, cur.sg))) continue; const q = p.out;
+      const best = o.exact || !q.exact ? { ...q, ...o } : { ...o, ...q }; for (const k of ['mv', 'sh', 'lk', 'bb', 'sy', 'mk', 'cp', 'iv', 'kg', 'hp']) best[k] = o[k] ?? q[k]; if (q.mv && o.mv && q.mv.filter(Boolean).length > o.mv.filter(Boolean).length) best.mv = q.mv; best.cp = o.exact || !q.exact ? o.cp ?? q.cp : q.cp; best.cd = cur.story ? o.cd : p.story ? q.cd : o.cd || q.cd; p.gone = true; ondrop?.(p.id); if (o.tg || q.tg) best.tg = [...new Set([...(o.tg || []), ...(q.tg || [])])]; cur.g ??= p.g; cur.types ||= p.types; cur.out = best; cur.seen += p.seen; cur.done ||= p.done; cur.story ||= p.story; if (!cur.out.exact) pool(cur.eye, p.eye); return;
     }
   }
   try {
     for (let t = Math.max(.05, from); t < end && !stopped(); t += step) {
-      await seek(t); x.drawImage(v, 0, 0, c.width, c.height); const im = x.getImageData(0, 0, c.width, c.height); undot(im, c.width, c.height); onprogress(t / end, count(), t);
+      await seek(t); now = t; x.drawImage(v, 0, 0, c.width, c.height); const im = x.getImageData(0, 0, c.width, c.height); undot(im, c.width, c.height); box = findBand(im, band); if (box) unband(im, W, box); onprogress(t / end, count(), t);
       const hb = findHp(im);
       if (!hb) {
-        if (sliding(im)) { moved = swiped = true; prev = null; continue; }
-        if (gapShown(im)) { moved = swiped = true; prev = null; continue; } if (cur) cur.deep = true; const tab = cur && !moved && findTabs(im); if (tab && prev?.tab && Math.abs(prev.tab - tab.y) < GLIDE) { // a page keeps gliding after a flick; each frame is still sharp
-          if (!cur.done) await moves(im, tab); await strip(im, 0); if (cur.out.sh === undefined && purifyButton(im, 0)) { cur.out.sh = 1; emit(); } } prev = tab ? { tab: tab.y } : null; if (!tab && !findStrip(im)) moved ||= !cardLike(im); continue;
+        if (sliding(im) || gapShown(im)) { swipe(); continue; }
+        const bars = readBars(im, hint); if (bars) { await gym(im, bars); continue; }
+        const strp = findStrip(im), tab = findTabs(im); if (!strp && !tab && !cardLike(im)) { swipe(); continue; } // some other screen
+        if (pend) { if (pend.top) start(pend.sg, t); else if (!pend.deep) { pend.deep = 1; prev = null; continue; } pend = null; } if (!cur || cur.gym) { prev = null; continue; } cur.deep = true;
+        if (tab && prev?.tab && Math.abs(prev.tab - tab.y) < GLIDE) { // a page keeps gliding after a flick; each frame is still sharp
+          if (!cur.done) await moves(im, tab); await strip(im, 0); if (cur.out.sh === undefined && purifyButton(im, 0)) { cur.out.sh = 1; emit(); } }
+        prev = tab ? { tab: tab.y } : null; continue;
       }
-      const bars = readBars(im), key = bars?.iv.join() || '', sg = sigOf(im.data, hb.y), calm = prev?.sg && prev.key === key && Math.abs(prev.y - hb.y) < 2 && far(prev.sg, sg) < .04; const glide = !calm && !bars && prev?.sg && !prev.key && Math.abs(prev.y - hb.y) < GLIDE && far(prev.sg, sg) < .08; prev = { key, sg, y: hb.y };
-      if (glide && cur && !moved && hb.y < W * .8 && far(cur.sg, sg) < .16) { cur.deep = true; await page(im, hb.y); continue; } if (!calm) continue;
-      const back = cur?.deep && hb.y > W * .9; // at the top again without a swipe being seen: scrolled up, or the next one
-      if (!cur || moved || back || far(cur.sg, sg) >= .12) { const b = back && !moved; const n = !!cur && !swiped; cur = fresh(sg); cur.t = t; cur.back = b; cur.near = n; } moved = swiped = false; cur.seen++; if (hb.y < W * .8) cur.deep = true; else { const lucky = isLucky(im, hb.y); cur.g = gauge(im, hb.y, lucky) ?? cur.g; if (isBuddy(im, hb.y, lucky)) cur.out.bb = 1; }
+      if (hb.y <= W * .8) { // scrolled a little: never the start of a new one
+        if (pend) { if (pend.top) start(pend.sg, t); pend = null; } if (!cur) start(sigOf(im.data, hb.y), t); const glide = prev?.y && Math.abs(prev.y - hb.y) < GLIDE; prev = { y: hb.y }; cur.deep = true; if (!glide || cur.gym) continue;
+        if (!cur.out.text && cur.tries < 3) { cur.tries++; const r = await identify(still(), hb.y * kB, null, isLucky(im, hb.y), { reads: cur.reads, eye: cur.eye }); Object.assign(cur.out, r, { exact: false }); cur.out.thumb ||= thumb(one, .6); if (past.includes(cur)) emit(); }
+        await page(im, hb.y); continue;
+      }
+      const bars = readBars(im, hint), key = bars?.iv.join() || '', sg = sigOf(im.data, hb.y, !!bars); if (pend) { pend.top = true; pend.sg = sg; }
+      const calm = prev?.sg && prev.key === key && Math.abs(prev.y - hb.y) < 2 && far(prev.sg, sg) < .12; prev = { key, sg, y: hb.y }; if (bars) hint = [bars.y0 / W, bars.y1 / W]; if (!calm) continue;
+      if (cur?.gym && !pend && cur.key === key) { cur.gone = true; ondrop?.(cur.id); } // its HP was only hidden for a moment
+      let k = null; if (!cur || pend || cur.gym || far(cur.sg, sg) >= .2) start(sg, t);
+      else if (cur.deep) { // at the top again without a swipe being seen: scrolled back, or the next one
+        k = await readKg(still(), hb.y * kB, kgRow, bars && bars.y0 * kB); if (cur.out.kg && k ? k.kg !== cur.out.kg && !(far(cur.sg, sg) < .08 && kgLike(k.kg, cur.out.kg)) : false) { start(sg, t); cur.back = true; } else cur.deep = false; }
+      else if (cur.skip && far(cur.sg, sg, 2) > .015) { k = await readKg(still(), hb.y * kB, kgRow, bars && bars.y0 * kB); if (k && cur.out.kg && k.kg !== cur.out.kg) start(sg, t); } // a twin slid in while skipping ahead
+      cur.seen++; const lucky = isLucky(im, hb.y); if (!cur.out.exact || cur.g == null) cur.g = gauge(im, hb.y, lucky) ?? cur.g; if (isBuddy(im, hb.y, lucky)) cur.out.bb = 1; if (lucky) cur.out.lk = 1;
+      if (!cur.out.exact && cur.seen < 7) { still(); look(cur.eye, cpShapes(peak, peak.width, hb.y * kB, lucky, box, cur.eye.dy)); }
+      if (!cur.out.kg && cur.kgT < 5) { cur.kgT++; k ||= await readKg(still(), hb.y * kB, kgRow, bars && bars.y0 * kB); if (k) { cur.out.kg = k.kg; kgRow = k.row; if (past.includes(cur)) emit(); } }
+      if (k && (!cur.types || !bars)) cur.types = readTypes(im, hb.y, k.row) || cur.types;
+      if (cur.out.sh === undefined && shadowPage(im, hb.y)) cur.out.sh = 1;
       if (bars && (cur.seenKey !== key || ((!cur.out.exact || !cur.story) && cur.tries < 6))) {
-        const big = still(), bb = readBars(pic(big)); if (!bb) continue; const k = bb.iv.join(); if (cur.seenKey !== key) cur.tries = Math.min(cur.tries, 3); cur.seenKey = key;
-        if (cur.key && cur.key !== k) { if (cur.out.exact) { cur = fresh(sg); cur.t = t; cur.seen = 1; cur.seenKey = key; } else cur.reads = []; } else if (cur.key === k && cur.out.exact && cur.story) continue; cur.tries++; cur.key = k; const lucky = isLucky(im, hb.y);
-        if (!cur.out.exact) { const r = await identify(big, hb.y * kB, bb.iv, lucky, cur.reads, cur.g), was = cur.out; cur.out = { ...was, ...r, iv: bb.iv }; } if (lucky) cur.out.lk = 1;
-        if (!cur.story || !cur.out.exact) { const n = await named(big, bb, cur.out); if (n.cd) { cur.out.cd = n.cd; cur.story = true; } if (n.cand && !cur.out.exact) Object.assign(cur.out, { cand: n.cand, exact: n.exact }); if (!cur.out.cd) cur.out.cd = await readBadge(big, hb.y * kB) || undefined; }
-        if (cur.out.sh === undefined && shadowPage(im, hb.y)) cur.out.sh = 1; if (!cur.mkd) { cur.mkd = 1; const mk = await readMark(big, hb.y * kB, lucky, cur.out.text); if (mk) cur.out.mk = mk; } cur.out.thumb ||= thumb(big, .6); await pills(big, hb.y * kB); emit();
-      } else if (!bars) {
-        if (cur.tries < 3 ? !cur.out.text : !cur.out.cp && !cur.out.iv && cur.tries < 7 && cur.seen % 5 === 0) { cur.tries++; const big = still(), lucky = isLucky(im, hb.y), r = await identify(big, hb.y * kB, null, lucky, cur.reads); Object.assign(cur.out, r, { exact: false }); if (lucky) cur.out.lk = 1; if (!cur.mkd) { cur.mkd = 1; const mk = await readMark(big, hb.y * kB, lucky, cur.out.text); if (mk) cur.out.mk = mk; } cur.out.thumb = thumb(big, .6); if (cur.out.sh === undefined && shadowPage(im, hb.y)) cur.out.sh = 1; if (past.includes(cur)) emit(); }
-        if (!cur.clear && hb.y > W * .8) { cur.clear = true; cur.pillT = 0; const n = cur.out.tg?.length; await pills(still(), hb.y * kB); if (past.includes(cur) && cur.out.tg?.length !== n) emit(); } // no tinted appraisal over the tags here
+        const big = still(), bb = readBars(pic(big), hint); if (!bb) continue; const kk = bb.iv.join(); if (cur.seenKey !== key) cur.tries = Math.min(cur.tries, 3); cur.seenKey = key;
+        if (cur.key && cur.key !== kk) { if (cur.out.exact) { start(sg, t); cur.seen = 1; cur.seenKey = key; if (lucky) cur.out.lk = 1; look(cur.eye, cpShapes(peak, peak.width, hb.y * kB, lucky, box)); const w = await readKg(big, hb.y * kB, kgRow, bb.y0); if (w) { cur.out.kg = w.kg; cur.types = readTypes(im, hb.y, w.row); } } else cur.reads = []; } else if (cur.key === kk && cur.out.exact && cur.story) continue; cur.tries++; cur.key = kk;
+        let told = false; if (!cur.story || !cur.out.who) { const st = await readStory(big, bb), who = cur.out.who ? '' : whoIs(st.who); if (st.cd) { cur.out.cd = st.cd; cur.story = true; } if (who) { cur.out.who = who; told = true; } if (!cur.out.cd) cur.out.cd = await readBadge(big, hb.y * kB) || undefined; }
+        if (!cur.out.exact || (told && !fitsName(cur.out))) { const was = cur.out, known = cur.tries === 1 && was.hp && was.text ? { hp: was.hp, text: was.text } : null, r = await identify(big, hb.y * kB, bb.iv, lucky, { reads: cur.reads, g: cur.g, eye: cur.eye, known, buddy: was.bb, who: was.who }); cur.out = { ...was, ...r, iv: bb.iv }; }
+        if (!cur.mkd) { cur.mkd = 1; const mk = await readMark(big, hb.y * kB, lucky, cur.out.text); if (mk) cur.out.mk = mk; } cur.out.thumb = thumb(big, .6, cur.out.exact ? 160 : 330); await pills(big, hb.y * kB); emit();
+      } else if (bars && cur.sg.v && cur.out.exact && cur.out.kg && cur.story) { cur.skip = true; t += step; } // all of it is read: look for the next one
+      else if (!bars) {
+        if (!cur.out.iv && (cur.tries < 3 ? !cur.out.text : !cur.out.cp && cur.tries < 7 && cur.seen % 5 === 0)) { cur.tries++; const big = still(), r = await identify(big, hb.y * kB, null, lucky, { reads: cur.reads, eye: cur.eye }); Object.assign(cur.out, r, { exact: false }); if (!cur.mkd) { cur.mkd = 1; const mk = await readMark(big, hb.y * kB, lucky, cur.out.text); if (mk) cur.out.mk = mk; } cur.out.thumb = thumb(big, .6); if (past.includes(cur)) emit(); }
+        if (!cur.clear) { cur.clear = true; cur.pillT = 0; const n = cur.out.tg?.length; await pills(still(), hb.y * kB); if (past.includes(cur) && cur.out.tg?.length !== n) emit(); } // no tinted appraisal over the tags here
         await page(im, hb.y);
       }
     }
-  } finally { v.removeAttribute('src'); v.load(); URL.revokeObjectURL(url); one.width = one.height = c.width = c.height = 0; }
+  } finally { v.removeAttribute('src'); v.load(); URL.revokeObjectURL(url); one.width = one.height = c.width = c.height = peak.width = peak.height = 0; }
   return count();
+  /* One that's defending a Gym: the game hides its HP and shows a lower CP, so only its name, IVs and date are certain. */
+  async function gym(im, bars) {
+    const key = bars.iv.join(), n = prev?.gym === key ? prev.n + 1 : 1; prev = { gym: key, n }; if (n < 3 || (cur?.gym && cur.key === key && !pend)) return; start(null, now); cur.gym = 1; cur.key = key; const big = still(), bb = readBars(pic(big), [bars.y0 / W, bars.y1 / W]); if (!bb) return; const st = await readStory(big, bb); cur.out.iv = bb.iv; cur.story = !!st.cd; if (st.cd) cur.out.cd = st.cd; cur.out.cand = solve({ cp: null, hp: null, iv: bb.iv, text: st.who }); cur.out.thumb = thumb(big, .6); emit();
+  }
   /* Candy, date and attacks on a page without the appraisal, still or gliding. */
   async function page(im, y) { await strip(im, y); if (cur.out.sh === undefined && purifyButton(im, y)) { cur.out.sh = 1; emit(); } const tab = !cur.done && findTabs(im, y + W * .3); if (tab) await moves(im, tab); }
   async function pills(big, y) { if (!tags.length || (cur.pillT = (cur.pillT || 0) + 1) > (cur.out.tg?.length ? 1 : 2)) return; const t = await readTags(big, y, tags); if (t.length) { cur.out.tg = [...new Set([...(cur.out.tg || []), ...t])]; fromTags(cur.out); } }

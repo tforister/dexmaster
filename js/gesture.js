@@ -63,7 +63,7 @@ export function strokes(kind, count, w, h, pace = PACE.steady) {
 }
 export const secondsFor = (kind, count, pace) => { const s = strokes(kind, count, 400, 800, pace), l = s[s.length - 1]; return Math.round(l.at + l.up); };
 /* No numbers in the phrases beyond “one”: “ten” never worked on a real iPhone, most likely because iOS writes it down as 10. */
-export const COMMANDS = [['ivs', 1, 'Scan one'], ['ivs', 10, 'Scan small'], ['ivs', 25, 'Scan medium'], ['ivs', 50, 'Scan large'], ['ivs', 100, 'Scan giant'], ['combo', 2, 'Combo one'], ['combo', 10, 'Combo small'], ['combo', 26, 'Combo medium'], ['combo', 50, 'Combo large'], ['moves', 1, 'Attack one'], ['moves', 10, 'Attack small'], ['moves', 25, 'Attack medium'], ['moves', 50, 'Attack large']];
+export const COMMANDS = [['ivs', 1, 'Scan one'], ['ivs', 10, 'Scan small'], ['ivs', 25, 'Scan medium'], ['ivs', 50, 'Scan large'], ['ivs', 100, 'Scan giant'], ['ivs', 180, 'Scan max'], ['combo', 2, 'Combo one'], ['combo', 10, 'Combo small'], ['combo', 26, 'Combo medium'], ['combo', 50, 'Combo large'], ['moves', 1, 'Attack one'], ['moves', 10, 'Attack small'], ['moves', 25, 'Attack medium'], ['moves', 50, 'Attack large']];
 /* ---------- the file ---------- */
 const b64 = u => { let s = ''; for (let i = 0; i < u.length; i += 3) s += btoa(String.fromCharCode(...u.subarray(i, i + 3))); return s.replace(/(.{76})/g, '$1\n'); };
 const xml = s => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])), uuid = () => (crypto.randomUUID?.() || '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (+c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> +c / 4).toString(16))).toUpperCase();

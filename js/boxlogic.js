@@ -63,6 +63,7 @@ export function fromPokeGenie(rows) {
     if (r.Lucky === '1') e.lk = 1;
     if (iso) e.cd = iso[0]; else if (d) e.cd = `${d[3].length === 2 ? '20' + d[3] : d[3]}-${d[1].padStart(2, '0')}-${d[2].padStart(2, '0')}`;
     const mv = [moveByName(r['Quick Move']), moveByName(r['Charge Move']), moveByName(r['Charge Move 2'])]; if (mv[0] || mv[1]) e.mv = mv;
+    const kg = parseFloat(r.Weight); if (kg > 0) e.kg = kg;
     if (r.Favorite && r.Favorite !== '0') e.fav = r.Favorite;
     /* The league this one is marked for, and what it should become there. */
     const L = (r['Marked for PvP use'] || '').trim()[0]; if (/^[LGUM]$/.test(L)) { const f = markForm(e, r[`Name (${L})`] || r.Name, r[`Form (${L})`], r.Gender === '♀'); e.lb = f ? [L, f] : [L]; }
@@ -149,15 +150,20 @@ const within = (a, b) => { a = String(a); b = String(b); let i = 0; for (const c
 export const cpFits = (a, b) => !a || !b || a === b || (String(a).length < String(b).length && String(a).length > 1 && within(a, b));
 /* Which Pokémon in the box is this? taken holds the ones other scans have already claimed, so twins stay apart. */
 export function matchScan(f, box, taken = new Set()) {
-  const free = box.filter(e => !taken.has(e.u)), sh = e => f.sh === undefined || (e.sh === 1) === (f.sh === 1), when = l => { const same = f.cd ? l.filter(e => e.cd === f.cd) : []; return same.length ? same : l.filter(e => !f.cd || !e.cd); };
+  const sh = e => f.sh === undefined || (e.sh === 1) === (f.sh === 1), all = f.iv?.join(), names = new Set((f.cand || []).filter(c => c.name > .6).map(c => c.id)), same = e => e.id === f.id && e.cp === f.cp && e.hp === f.hp;
+  /* Its weight never changes while it stays the same species, so the same weight is the same Pokémon. */
+  if (f.kg) { const l = box.filter(e => e.kg === f.kg && (f.iv ? e.id === f.id && e.iv.join() === all : (e.id === f.id || names.has(e.id)) && e.hp === f.hp)); if (l.length === 1) return { e: l[0], same: !!f.iv && same(l[0]) }; }
+  const free = box.filter(e => !taken.has(e.u) && !(f.kg && e.kg && e.id === f.id && !kgLike(f.kg, e.kg))), when = l => { const same = f.cd ? l.filter(e => e.cd === f.cd) : []; return same.length ? same : l.filter(e => !f.cd || !e.cd); };
   if (f.iv) {
-    if (!f.id) return {}; const iv = f.iv.join(), l = free.filter(e => e.iv.join() === iv && sh(e) && (e.id === f.id ? !f.cp || f.cp >= e.cp : line(e.id).some(x => x.id === f.id))), c = when(l).sort((a, b) => (b.cp === f.cp) - (a.cp === f.cp) || (b.id === f.id) - (a.id === f.id) || b.cp - a.cp)[0];
-    if (c) return { e: c, same: c.id === f.id && c.cp === f.cp && c.hp === f.hp }; const like = l.find(e => e.id === f.id && e.cp === f.cp && e.hp === f.hp); return like ? { like } : {};
+    if (!f.id) return {}; const l = free.filter(e => e.iv.join() === all && sh(e) && (e.id === f.id ? !f.cp || f.cp >= e.cp : line(e.id).some(x => x.id === f.id))), c = when(l).sort((a, b) => (b.cp === f.cp) - (a.cp === f.cp) || (b.id === f.id) - (a.id === f.id) || b.cp - a.cp)[0];
+    if (c) return { e: c, same: same(c) }; const like = l.find(same); return like ? { like } : {};
   }
   /* No bars: a page scrolled to its moves. Name, HP, CP and date have to point at exactly one Pokémon. */
-  if (!f.hp) return {}; const names = new Set((f.cand || []).filter(c => c.name > .6).map(c => c.id)), l = free.filter(e => e.hp === f.hp && sh(e) && (names.has(e.id) ? cpFits(f.cp, e.cp) : f.cp > 99 && f.cp === e.cp && f.cd && e.cd === f.cd)), c = when(l), p = c.length ? c : l.filter(e => e.cp === f.cp); // a traded Pokémon shows its trade date there
+  if (!f.hp) return {}; const l = free.filter(e => e.hp === f.hp && sh(e) && !(f.kg && e.kg && names.has(e.id) && !kgLike(f.kg, e.kg)) && (names.has(e.id) ? cpFits(f.cp, e.cp) : f.cp > 99 && f.cp === e.cp && f.cd && e.cd === f.cd)), c = when(l), p = c.length ? c : l.filter(e => e.cp === f.cp); // a traded Pokémon shows its trade date there
   return p.length === 1 ? { e: p[0] } : p.length ? { many: p } : {};
 }
+/* One digit of a weight is easily misread, so only a bigger difference counts as another Pokémon. */
+export function kgLike(a, b) { a = String(a); b = String(b); if (a === b) return true; if (a.length === b.length) return [...a].filter((c, i) => c !== b[i]).length < 2; const [s, l] = a.length < b.length ? [a, b] : [b, a]; if (l.length - s.length > 1) return false; for (let i = 0; i < l.length; i++) if (l.slice(0, i) + l.slice(i + 1) === s) return true; return false; }
 /* Screenshot solver: which species could show exactly this CP, HP and IVs? */
 export function solve({ cp, hp, iv, text }) {
   const t = (text || '').toLowerCase().replace(/[^a-z]/g, ''), res = [];

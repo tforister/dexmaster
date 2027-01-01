@@ -12,6 +12,10 @@ export const store = {
   },
   /* Rare Candy and Rare XL Candy, in the shape dustBar() wants. */
   bag() { return { c: this.settings.rareC, x: this.settings.rareX }; }, setBag(k, v) { this.settings[k === 'c' ? 'rareC' : 'rareX'] = v; this.save('settings'); },
+  /* A fresh box. What Dex knows, tags, settings, teams and the photo stay. */
+  freshBox() { this.box = []; this.scan = null; this.candy = {}; DB.candy = this.candy; this.party = []; this.chat = []; this.settings.dust = null; this.settings.batches = {}; this.settings.counts = {}; this.save('box', 'scan', 'candy', 'party', 'chat', 'settings'); },
+  /* Everything this app ever saved, keys included. */
+  wipe() { for (const k of Object.keys(localStorage)) if (k.startsWith(K)) localStorage.removeItem(k); },
   uid: () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
   /* ai (the keys), chat and an unfinished scan are left out of backups on purpose. mem is what the trainer told the coach. */
   backup() { return JSON.stringify({ app: 'DexMaster', v: 5, at: new Date().toISOString(), box: this.box, teams: this.teams, log: this.log, rating: this.rating, card: this.card, mem: this.mem, candy: this.candy, party: this.party, settings: this.settings }); },
@@ -25,4 +29,6 @@ export const store = {
 };
 /* Light became the default in 5.1. Earlier versions saved “dark” without anyone choosing it. */
 if (!store.settings.themeV) { store.settings.theme = 'light'; store.settings.themeV = 1; store.save('settings'); }
+/* Notes pasted with their gaps still empty (“My main goal: ___”) only confuse the coach. */
+if (store.mem.some(m => /_{2,}/.test(m.t))) { store.mem = store.mem.filter(m => !/_{2,}/.test(m.t)); store.save('mem'); }
 export const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };

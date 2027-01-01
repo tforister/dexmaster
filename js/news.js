@@ -1,6 +1,14 @@
 // What's new, shown once after an update. Newest first. go: the screen that has it.
-export const VERSION = '5.6';
+export const VERSION = '5.7';
 export const NEWS = [
+  { v: '5.7', items: [
+    ['Scans save themselves', 'Whatever is certain goes straight into your box. You’re only asked about the few it can’t settle, each with one tap. Undo takes a whole scan back out.', '#add-scan', 'Add, Scan'],
+    ['Covered CPs are read', 'It reads the parts of the CP that show, even through the phrase Voice Control leaves on screen. Turn off Show Confirmation in Voice Control and that label is gone.', '#add-guide', 'Add, Scan your whole box'],
+    ['Weight tells twins apart', 'Two Pokémon almost never weigh the same, so look-alikes stay two, and scanning one again updates it.', '#add-scan', 'Add, Scan'],
+    ['Built for thousands', 'Pick several recordings at once, check each search against the number the game shows, and read attacks only for the Pokémon worth it.', '#add-guide', 'Add, Scan your whole box'],
+    ['Gyms, faint and look-alike forms', 'One in a Gym is listed for later, fainted ones are read, and type icons settle Alolan, Galarian and other forms.', '#add-scan', 'Add, Scan'],
+    ['Start over properly', 'Empty only your box, or delete everything. Before, some of it stayed behind.', '#more-settings', 'Tools, Settings']
+  ] },
   { v: '5.6', items: [
     ['Clean up, rebuilt', 'A Pokémon is only listed when a copy you’re keeping is at least as good for every league, cup and evolution. Tap one to see the proof.', '#box-clean', 'Box, Clean up'],
     ['Your league marks count', 'A mark such as “Typhlosion for Great League” is a job to fill. The best copy stays until something better comes along. Load your Poké Genie file once more to add them.', '#add-import', 'Add, Import'],
