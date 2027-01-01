@@ -270,3 +270,9 @@ test('a finished Pokémon whose best job is as a Mega is ready, and its plus att
   assert.equal(at('rayquaza', [15, 15, 15], 40, full).v, 'build'); const w = at('rayquaza', [15, 15, 15], 50, ['DRAGON_TAIL', 'OUTRAGE']); assert.equal(w.v, 'build'); assert.ok(w.job.miss.includes('DRAGON_ASCENT'), w.job.miss.join());
   const d = at('dragonite', [15, 15, 15], 50, ['DRAGON_BREATH', 'THUNDER_PUNCH', 'SUPER_POWER']); assert.ok(d.job.mv.every(m => !/_PLUS$/.test(m)) || !d.job.miss.some(m => /_PLUS$/.test(m)));
 });
+test('Ask from a Pokémon’s page: Dex gets that exact copy', async () => {
+  const box = [mon('a', 'dragonite', [1, 15, 14], 30), mon('b', 'dragonite', [15, 15, 15], 50), mon('c', 'dragonite', [15, 15, 15], 50)], ev = B.evaluate(box), ctx = { box, ev, settings: { maxLv: 50 } }, q = e => `What should I do next with my Dragonite, CP ${e.cp}?`;
+  assert.equal(Q.meant(q(box[0]), 'dragonite', box).u, 'a'); assert.equal(Q.meant(q(box[1]), 'dragonite', box, 'c').u, 'c'); assert.equal(Q.meant('is dragonite good', 'dragonite', box), null); assert.equal(Q.meant('my Dragonite, CP 12', 'dragonite', box), null);
+  const p = await Q.preload(q(box[0]), ctx); assert.equal(p[0].tool, 'my_box'); const o = JSON.parse(p[0].out).the_one_they_mean; assert.equal(o.cp, box[0].cp); assert.equal(o.ivs_atk_def_hp, '1/15/14'); assert.ok(p.some(x => x.tool === 'pokemon'));
+  const f = await Q.facts(q(box[0]), box, ev, null, { maxLv: 50 }); assert.match(f[0].t, /^Your Dragonite, CP/); assert.ok(f[0].lead); assert.ok(!(await Q.facts('is dragonite good', box, ev, null, { maxLv: 50 })).some(c => /^Your Dragonite, CP/.test(c.t)));
+});

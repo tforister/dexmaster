@@ -4,7 +4,7 @@ import { DB, load, sp, name, full, plain, megaBase, bare, mvName, isElite, forma
 import { LEAGUES, topIvs, eff, TYPES } from './calc.js';
 import { specId, line, evoCost, teamOwn, costTo, safeBatches, own } from './boxlogic.js';
 import { counters, raidParty } from './raid.js';
-import { heldFor, markText } from './keep.js';
+import { heldFor, markText, withMega } from './keep.js';
 import { cover, coverText, rareOf } from './candy.js';
 
 export let G = null, N = null;
@@ -47,8 +47,10 @@ const fxCost = x => `${x.dust ? n0(x.dust) + ' Stardust' : n0(x.energy) + ' Mega
 export const fxFor = id => G.fx.filter(x => x.ids.some(i => kin(i, id)));
 const fuseFor = id => G.fuse.filter(f => kin(f.from, id) || f.with === plain(id)), crownFor = id => G.crown.filter(f => kin(f.from, id)), formFor = id => G.forms.filter(f => kin(f.from, id));
 export const tradable = id => !G.noTrade.includes(plain(id)) && !/_shadow$/.test(id);
+/* The one Pokémon a question points at: “my Garchomp, CP 4105”. here is the copy whose page it was asked from, in case two share a CP. */
+export const meant = (q, id, box, here) => { const cp = +(String(q).match(/\bcp\s*([\d,]{2,6})/i)?.[1] || '').replace(/,/g, ''), l = cp && id ? mineOf(id, box).filter(e => e.cp === cp) : []; return l.find(e => e.u === here) || l[0] || null; };
 export const mineOf = (id, box) => box.filter(e => line(e.id).some(l => kin(l.id, id))).sort((a, b) => kin(b.id, id) - kin(a.id, id) || b.cp - a.cp);
-const entry = (e, ev) => { const r = ev?.res.get(e.u); return { pokemon: full(specId(e)), cp: e.cp, ivs_atk_def_hp: e.iv.join('/'), level: e.lv, ...(e.sh === 2 ? { purified: true } : {}), ...(e.lk ? { lucky: true } : {}), ...(e.bb ? { best_buddy: true } : {}), ...(e.mv?.some(Boolean) ? { moves: e.mv.filter(Boolean).map(mvName) } : {}), ...(e.cd ? { caught: e.cd } : {}), ...(e.tg?.length ? { tags: e.tg } : {}), ...(r?.mark ? { they_marked_it_for: markText(r.mark) } : {}), ...(r ? { app_verdict: { ready: 'ready to battle', build: 'worth building', keep: 'keep', look: 'their call: probably spare, but see why', move: 'fine to transfer' }[r.v], why: r.why, ...(r.job ? { attacks_it_should_have: r.job.mv.map(mvName) } : {}) } : {}) }; };
+const entry = (e, ev) => { const r = ev?.res.get(e.u); return { pokemon: full(specId(e)), cp: e.cp, ivs_atk_def_hp: e.iv.join('/'), level: e.lv, ...(e.sh === 2 ? { purified: true } : {}), ...(e.lk ? { lucky: true } : {}), ...(e.bb ? { best_buddy: true } : {}), ...(e.mv?.some(Boolean) ? { moves: e.mv.filter(Boolean).map(mvName) } : {}), ...(e.cd ? { caught: e.cd } : {}), ...(e.tg?.length ? { tags: e.tg } : {}), ...(r?.mark ? { they_marked_it_for: markText(r.mark) } : {}), ...(r ? { app_verdict: { ready: 'ready to battle', build: 'worth building', keep: 'keep', look: 'their call: probably spare, but see why', move: 'fine to transfer' }[r.v], why: r.why, ...(r.job ? { attacks_it_should_have: r.job.mv.map(m => mvName(m) + (withMega(m) ? ' (comes with Mega Evolving, can’t be taught)' : '')) } : {}) } : {}) }; };
 
 /* A move named in the question, spelling forgiven: “moonguist beam” is Moongeist Beam. */
 export function spotMove(text, list) {
@@ -77,8 +79,9 @@ export async function buildPlan(box, settings, n = 25) {
 }
 
 /* ---------- answers that need no AI ---------- */
-export async function facts(q, box, ev, teams, settings, odd) {
-  await loadGuide(); const t = norm(q), ids = spot(q, 2), hit = spotMove(q, [...G.fuse, ...G.crown].map(f => f.got)), out = [], has = r => r.test(t), kv = (k, v) => [k, v];
+export async function facts(q, box, ev, teams, settings, odd, here) {
+  await loadGuide(); const t = norm(q), ids = spot(q, 2), hit = spotMove(q, [...G.fuse, ...G.crown].map(f => f.got)), out = [], has = r => r.test(t), kv = (k, v) => [k, v], it = meant(q, ids[0], box, here);
+  if (it) { const r = ev?.res.get(it.u); out.push({ t: `Your ${full(specId(it))}, CP ${n0(it.cp)}`, lead: r?.why || '', rows: [kv('IVs and level', `${it.iv.join('/')}, level ${it.lv}`), ...(it.mv?.some(Boolean) ? [kv('Attacks', it.mv.filter(Boolean).map(mvName).join(', '))] : []), ...(r?.job ? [kv('Best attacks', r.job.mv.map(mvName).join(', '))] : [])], src: [] }); }
   for (const id of ids) {
     const fu = fuseFor(id), cr = crownFor(id), fm = formFor(id), fx = fxFor(id), ask = has(/fus|merge|combin|adventure|effect|form|crown|unbound|origin|sky|black|white|dusk|dawn/) || (fu.length && has(/move|tm/));
     const wish = [...fu, ...cr].filter(f => f.got === hit), pickF = wish.length ? wish : [...fu, ...cr]; // they named the move they want
@@ -156,7 +159,8 @@ const one = n => { const w = same(n), hit = [...DB.sp.values()].find(p => !p.dup
 /* Most questions name what they need. Fetching it first saves a paid round trip. */
 export async function preload(q, ctx) {
   const t = norm(q), has = r => r.test(t), ids = spot(q, 2), want = [], out = [];
-  const raid = has(/raid|counter|beat|solo|duo/); for (const id of ids) want.push(raid ? ['raids', { boss: full(id) }] : ['pokemon', { name: full(id) }]);
+  const it = ids.length ? meant(q, ids[0], ctx.box, ctx.here) : null; if (it) out.push({ tool: 'my_box', input: { name: full(specId(it)), cp: it.cp }, ids: [specId(it)], more: {}, out: JSON.stringify({ the_one_they_mean: entry(it, ctx.ev) }) });
+  const raid = !it && has(/raid|counter|beat|solo|duo/); for (const id of ids) want.push(raid ? ['raids', { boss: full(id) }] : ['pokemon', { name: full(id) }]);
   if (raid && !ids.length) want.push(['raids', {}]);
   if (has(/\begg|hatch/)) want.push(['whats_on', { topic: 'eggs' }]); if (has(/research|\btask/)) want.push(['whats_on', { topic: 'research' }]); if (has(/rocket|grunt|giovanni|sierra|cliff|arlo/)) want.push(['whats_on', { topic: 'rocket' }]);
   if (has(/event|community day|spotlight|raid hour|what.?s on|happening|this week|weekend|today|tonight|tomorrow/)) want.push(['whats_on', { topic: 'events' }]);

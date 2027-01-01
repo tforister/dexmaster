@@ -1,6 +1,10 @@
 // What's new, shown once after an update. Newest first. go: the screen that has it.
-export const VERSION = '5.7';
+export const VERSION = '5.8';
 export const NEWS = [
+  { v: '5.8', items: [
+    ['Ask about the one you’re looking at', 'Open any Pokémon in your box and tap Ask. Dex gets that exact copy, with its IVs, attacks and verdict.', '#box', 'Box, any Pokémon'],
+    ['Finished Megas are Ready', 'A maxed Pokémon whose best job is as a Mega no longer sits under Build.', '#box-ready', 'Box, Ready']
+  ] },
   { v: '5.7', items: [
     ['Scans save themselves', 'Whatever is certain goes straight into your box. You’re only asked about the few it can’t settle, each with one tap. Undo takes a whole scan back out.', '#add-scan', 'Add, Scan'],
     ['Covered CPs are read', 'It reads the parts of the CP that show, even through the phrase Voice Control leaves on screen. Turn off Show Confirmation in Voice Control and that label is gone.', '#add-guide', 'Add, Scan your whole box'],

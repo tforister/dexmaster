@@ -16,22 +16,30 @@ import { specId, teamOwn } from '../boxlogic.js';
 const GEAR = '<svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>', SEND = '<svg viewBox="0 0 24 24"><path d="M12 19V6M6 12l6-6 6 6"/></svg>', STOP = '<svg viewBox="0 0 24 24"><rect x="7.500" y="7.500" width="9" height="9" rx="1.500" fill="currentColor"/></svg>';
 const MIC = '<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0013 0M12 18v3"/></svg>', TALK = '<svg viewBox="0 0 24 24"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg>';
 let root, live = null, busy = null, draft = '', off = [];
-const ctx = () => ({ box: store.box, ev: store.box.length ? evalBox() : null, settings: store.settings, teams: bestTeams, odd: oddTeams, starred: store.teams, mem: store.mem });
+const ctx = () => ({ box: store.box, ev: store.box.length ? evalBox() : null, settings: store.settings, teams: bestTeams, odd: oddTeams, starred: store.teams, mem: store.mem, here });
 const on = () => !!keyFor(store.ai), myName = () => (store.mem.map(m => m.t.match(/^name:?\s+(?:is\s+)?(.{1,24})$/i)?.[1]).filter(Boolean).pop() || '').trim();
 const month = () => new Date().toISOString().slice(0, 7), spent = () => store.ai.m === month() ? store.ai.usd : 0;
 const cents = v => v < .0095 ? `${Math.max(.1, v * 100).toFixed(1)}¢` : v < 1 ? `${Math.round(v * 100)}¢` : `$${v.toFixed(2)}`;
 const keep = t => { store.chat.push(t); if (store.chat.length > 40) store.chat.splice(0, store.chat.length - 40); store.save('chat'); };
 
+/* Asked from the page of a Pokémon they own: Dex gets that exact copy, with the likely questions one tap away. */
+let here = null, fresh = false;
+export function aboutMine(e) { here = e.u; fresh = true; draft = `About my ${full(specId(e))}, CP ${e.cp}: `; if (location.hash === '#ask') dispatchEvent(new HashChangeEvent('hashchange')); else location.hash = 'ask'; }
+function mine(e) {
+  const r = evalBox().res.get(e.u) || {}, it = `my ${full(specId(e))}, CP ${e.cp}`, l = [['What should I do with it next?', `What should I do next with ${it}?`], r.job?.miss?.length ? ['How do I get the attacks it needs?', `How do I get the attacks that ${it}, still needs?`] : ['Are its attacks right?', `Does ${it}, have the right attacks?`], ['Which team does it fit in?', `Which battle team should I put ${it}, in?`], r.raid ? ['Which raids is it good for?', `Which raid bosses is ${it}, good against?`] : ['Is it worth keeping?', `Is ${it}, worth keeping, and why?`]];
+  const el = document.createElement('div'); el.className = 'hello'; el.innerHTML = `<p class="dex">Dex</p><p class="hi">What do you want to know about your ${esc(full(specId(e)))}, CP ${e.cp}? Tap one, or finish the question below.</p><div class="rows try">${l.map(([t, x]) => `<button class="sp" data-q="${esc(x)}">${orb(specId(e))}<span class="t"><b>${esc(t)}</b></span></button>`).join('')}</div>`; $('#th', root).append(el);
+  $$('[data-q]', el).forEach(b => b.onclick = () => { const q = $('#q', root); q.value = draft = ''; q.style.height = 'auto'; face(); send(b.dataset.q); }); requestAnimationFrame(() => el.scrollIntoView({ block: 'start' }));
+}
 export function about(id) { draft = `About ${full(id)}: `; if (location.hash === '#ask') { const i = $('#q', root); i.value = draft; i.focus(); } else location.hash = 'ask'; }
 export default {
   async show(el, arg) {
     root = el; await loadGuide(); const raids = await load('raids.json').catch(() => []);
     el.innerHTML = `<div class="ask"><header class="field slim"><h1>Ask</h1><p class="sub" id="st"></p></header><div id="th" aria-live="polite"></div></div><div class="askbar2" id="bar"><b>Dex</b></div><button class="askset" id="set" aria-label="Ask settings">${GEAR}</button>
     <form class="composer" id="fm"><div id="db" hidden></div><div class="cline"><button type="button" class="micb" id="mic" aria-label="Speak your question">${MIC}</button><textarea id="q" rows="1" placeholder="Ask Dex anything" aria-label="Your question" enterkeyhint="send"></textarea><button class="send" id="go" aria-label="Send">${SEND}</button></div><div class="cbar"><button type="button" class="pill" id="du" aria-expanded="false"></button></div></form>`;
-    status(); store.chat.forEach(t => $('#th', el).append(turn(t))); if (busy) $('#th', el).append(live); if (store.chat.length || busy) requestAnimationFrame(() => $('.turn:last-child', el)?.scrollIntoView({ block: 'start' })); if (!busy && Date.now() - (store.chat.at(-1)?.at || 0) > 6 * 36e5) hello(raids);
+    status(); store.chat.forEach(t => $('#th', el).append(turn(t))); if (busy) $('#th', el).append(live); if (store.chat.length || busy) requestAnimationFrame(() => $('.turn:last-child', el)?.scrollIntoView({ block: 'start' })); const own = fresh && store.box.find(e => e.u === here); fresh = false; if (own && !busy) mine(own); else if (!busy && Date.now() - (store.chat.at(-1)?.at || 0) > 6 * 36e5) hello(raids);
     const q = $('#q', el), grow = () => { q.style.height = 'auto'; q.style.height = Math.min(140, q.scrollHeight + 2) + 'px'; face(); };
     const du = $('#du', el), db = $('#db', el), dt = () => { du.innerHTML = `<i></i>${store.settings.dust == null ? 'Set your Stardust' : dustText(store.settings.dust) + ' Stardust'}`; }; dt(); du.onclick = () => { db.hidden = !db.hidden; du.setAttribute('aria-expanded', !db.hidden); if (!db.hidden) dustBar(db, store.settings.dust, v => { store.settings.dust = v; store.save('settings'); dt(); }, store.bag(), (k, v) => store.setBag(k, v)); };
-    $('#mic', el).onclick = dictate; q.value = draft; if (draft) { requestAnimationFrame(() => { grow(); q.focus(); }); }
+    $('#mic', el).onclick = dictate; q.value = draft; if (draft) { requestAnimationFrame(() => { grow(); if (!own) q.focus(); }); }
     q.oninput = () => { draft = q.value; grow(); }; q.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#fm', el).requestSubmit(); } };
     $('#fm', el).onsubmit = e => { e.preventDefault(); if (busy) return busy.abort(); const t = q.value.trim(); if (!t) return on() || way(store.ai) === 'live' ? talk() : q.focus(); q.value = draft = ''; grow(); q.blur(); send(t); };
     $('#set', el).onclick = setup; face();
@@ -75,7 +83,7 @@ function turn(t) {
 }
 const drop = t => { const i = store.chat.indexOf(t); if (i >= 0) { store.chat.splice(i, 1); store.save('chat'); } };
 async function send(q, { deep = false, was = null, el: old = null } = {}) {
-  if (busy) return; hush(); $$('.hello', root).forEach(x => x.remove()); const box = $('#th', root), A = store.ai, C = ctx(), own = async t => { const cards = await facts(q, store.box, C.ev, bestTeams, store.settings, oddTeams); return { ...t, cards, pass: await handoff(q, C, cards) }; };
+  if (busy) return; hush(); $$('.hello', root).forEach(x => x.remove()); const box = $('#th', root), A = store.ai, C = ctx(), own = async t => { const cards = await facts(q, store.box, C.ev, bestTeams, store.settings, oddTeams, C.here); return { ...t, cards, pass: await handoff(q, C, cards) }; };
   const put = async t => { t = await own(t); t.at = Date.now(); keep(t); const el = turn(t); box.append(el); el.scrollIntoView({ block: 'start' }); return t; };
   if (!on()) return put({ q }); if (A.by !== 'google' && A.cap && spent() >= A.cap) return put({ q, err: `You’ve reached the $${A.cap} monthly limit you set. Raise it in Ask settings, or use the free answer below.` });
   const el = document.createElement('div'); el.className = 'turn'; el.innerHTML = `<p class="me">${esc(q)}</p><div class="ans"><p class="dex">Dex</p><div class="md"></div><p class="wait"><i></i><span>${deep ? 'Taking a closer look' : 'On it'}</span></p></div>`; old ? old.replaceWith(el) : box.append(el); el.scrollIntoView({ block: 'start' }); live = el;
