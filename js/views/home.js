@@ -10,6 +10,7 @@ import { buildPlan } from '../guide.js';
 import { maxParty } from '../max.js';
 import { evalBox, evalReady, evalSoon, openEntry } from './box.js';
 import { homeCard } from './backup.js';
+import { listed, stale } from '../storage.js';
 import { specId } from '../boxlogic.js';
 import { openSetup, answered, QS } from './setup.js';
 import { keyFor } from '../ask.js';
@@ -30,7 +31,7 @@ function paint() {
 }
 /* The box at a glance. ev is null while a big one is still being checked. */
 function mine(ev) {
-  const cnt = { ready: 0, build: 0, keep: 0, move: 0 }; ev?.res.forEach(r => cnt[r.v === 'look' ? 'keep' : r.v]++); cnt.move += store.list?.s || 0; /* spares that were only seen in the list */
+  const cnt = { ready: 0, build: 0, keep: 0, move: 0 }; ev?.res.forEach(r => cnt[r.v === 'look' ? 'keep' : r.v]++); cnt.move += listed(); /* spares that were only seen in the list */
   return `<div class="sec"><h2>Your box</h2>${store.box.length ? `<a class="lnk" href="#box">See all ${n0(store.box.length)}</a>` : ''}</div>
     ${store.box.length ? `<div class="big3">${[['ready', 'Ready'], ['build', 'Build'], ['keep', 'Bench'], ['move', 'Transfer']].map(([k, l]) => `<button data-v="${k}"><b>${ev ? n0(cnt[k]) : '…'}</b>${l}</button>`).join('')}</div>${ev ? `<div class="scroll mons">${store.box.filter(e => ev.res.get(e.u).v === 'ready').sort((a, b) => (ev.res.get(b.u).lead?.meta || 0) - (ev.res.get(a.u).lead?.meta || 0)).slice(0, 14).map(e => `<button data-e="${e.u}">${orbOf(e)}<span>${esc(name(e.id))}</span><small>${ev.res.get(e.u).lead?.L.short || (ev.res.get(e.u).max ? 'Max' : 'Raids')}</small></button>`).join('')}</div>` : '<div class="scroll mons" style="min-height:118px"></div>'}` : `<div class="panel"><p style="margin-bottom:12px">Add your Pokémon to get teams you can actually field.</p><a class="btn pri block" href="#add">Add Pokémon</a></div>`}`;
 }
@@ -64,7 +65,7 @@ export default {
 function waiting() { if (store.box.length) $('#td', root).innerHTML = `<div class="sec"><h2>Do this today</h2></div><div class="rows today wait0"></div>`; }
 async function today(here) {
   const [raids, events, plan] = await Promise.all([load('raids.json').catch(() => []), load('events.json').catch(() => []), store.box.length ? buildPlan(store.box, store.settings, 12).catch(() => []) : []]); if (!here()) return; const { cur, next } = rotationsNow(), res = store.box.length ? evalBox().res : null, el = $('#td', root);
-  const worth = e => { const r = res.get(e.u); return r.v === 'ready' || r.v === 'build' || r.raid; }, l = todayList({ listed: store.list?.s || 0, box: store.box, res, raids, events, cur, next, plan, settings: store.settings, party: id => partyFor(id), maxParty: (id, b) => maxParty(id, b, 3), useful: store.box.filter(e => !e.mv?.some(Boolean) && worth(e)).length });
+  const worth = e => { const r = res.get(e.u); return r.v === 'ready' || r.v === 'build' || r.raid; }, l = todayList({ listed: listed(), again: stale(), box: store.box, res, raids, events, cur, next, plan, settings: store.settings, party: id => partyFor(id), maxParty: (id, b) => maxParty(id, b, 3), useful: store.box.filter(e => !e.mv?.some(Boolean) && worth(e)).length });
   const draw = () => {
     const done = new Set(ticked(store.settings)), left = l.filter(x => !done.has(x.k)), all = l.length && !left.length; if (!l.length) { el.innerHTML = ''; return; }
     el.innerHTML = `<div class="sec"><h2>Do this today</h2><a class="lnk" href="#more-events">All events</a></div>${all ? '<div class="panel alld"><img src="icons/dex.webp" alt=""><div><h3>All done</h3><p>That’s today’s list. There’s a new one tomorrow.</p></div></div>' : ''}<div class="rows today">${[...left, ...l.filter(x => done.has(x.k))].map(x => { const e = x.u && store.box.find(b => b.u === x.u); return `<div class="td ${done.has(x.k) ? 'did' : ''}"><button class="tk" data-k="${esc(x.k)}" aria-pressed="${done.has(x.k)}" aria-label="Done: ${esc(x.t)}"><svg viewBox="0 0 24 24"><path d="M5 12.500l4.500 4.500L19 7.500"/></svg></button><button class="tg" data-g="${esc(x.k)}"><span class="t"><b>${esc(x.t)}</b><small>${esc(x.d)}</small></span>${e ? orbOf(e) : x.id ? orb(x.id) : ''}</button></div>`; }).join('')}</div>`;

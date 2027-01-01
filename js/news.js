@@ -1,6 +1,12 @@
 // What's new, shown once after an update. Newest first. go: the screen that has it.
-export const VERSION = '6.6';
+export const VERSION = '6.7';
 export const NEWS = [
+  { v: '6.7', items: [
+    ['Record your list once more', 'The app missed some of the league marks in your names, so a few battle Pokémon got into the transfer search. It reads them all now, but it needs one new recording of your whole list.', '#add-list', 'Add, Whole list'],
+    ['Battle Pokémon stay', 'Anyone with a league mark or a battle tag stays until a copy that’s at least as good is powered up for the same league. Only then does it show up, unticked, for you to decide.', '#box-clean', 'Box, Clean up'],
+    ['Everyone in one search', 'No more 50 at a time. Record what the game found before you transfer, and the app checks every single one.', '#box-clean', 'Box, Clean up'],
+    ['Your tags, 96, 98 and XXL', 'Anyone with a tag stays, except tags you allow. The heaviest 96 and 98 of each Pokémon stay, and XXL ones never show up in the search.', '#box-clean', 'Box, Clean up']
+  ] },
   { v: '6.6', items: [
     ['One Transfer list', 'It now includes the spares you never had to appraise, each with the reason it can go. Transfer, tap the button, and the next searches appear.', '#box-clean', 'Box, Clean up'],
     ['No tag means new', 'Save the search you use for untagged Pokémon. Record those after a day out, and the app sorts them: who can go, who stays and what for, then one tag for the rest.', '#add-scan', 'Add, Scan'],

@@ -1,14 +1,16 @@
 // The whole storage at a glance: the list as it was last read, what it says about the box, and what's left to do.
 // Everything here is worked out once and remembered until the list or the box changes.
 import { store } from './store.js';
-import { sp } from './db.js';
+import { sp, isElite } from './db.js';
 
-import { storage, safeBatches, listBatches } from './boxlogic.js';
+import { storage, safeBatches, allowed, tagGuard } from './boxlogic.js';
 import { unpack, pack, compare } from './roster.js';
 import { plan, could } from './plan.js';
 
 export const listNow = () => { const l = store.list; if (!l) return null; if (listNow.of !== l) { listNow.of = l; listNow.v = { ...l, items: unpack(l.m) }; } return listNow.v; };
 const stamp = () => store.box.length + '|' + (store.rev || 0) + '|' + store.box.reduce((n, e) => (n * 31 + e.cp + (e.sh || 0) + (e.sy || 0) * 3) | 0, 7);
+/* Lists read before 6.7 lost some of the league marks in names without a word, so nobody is let go on the strength of one. */
+export const LIST = 2, stale = () => !!store.list && !(store.list.r >= LIST), listed = () => stale() ? 0 : store.list?.s || 0; // listed: how many can go that were only seen in the list
 let seen = { of: null, k: '' };
 export function compareNow() { const l = listNow(); if (!l) return null; const k = stamp(); if (seen.of !== l || seen.k !== k) seen = { of: l, k, v: compare(l, store.box) }; return seen.v; }
 /* Only numbers that leave one answer count as known: the name, the quick searches, or the CP alone. */
@@ -33,16 +35,48 @@ export function letGo(us, items = []) {
   if (s.size) { store.box = store.box.filter(e => !s.has(e.u)); store.rev = (store.rev || 0) + 1; store.save('box'); } return s.size + items.length;
 }
 /* Everyone who can go without an appraisal, and who'd be better traded: [[item, why]…], or null while the plan isn't ready. */
-export function spares(p = planReady()) { if (!p) return null; const of = v => [...p].filter(([o, x]) => x.v === v && !o.own).sort((a, b) => sp(a[0].id).dex - sp(b[0].id).dex || a[0].cp - b[0].cp); return { spare: of('spare'), trade: of('trade') }; }
+export function spares(p = planReady()) { if (!p) return null; if (stale()) return { spare: [], trade: [] }; const of = v => [...p].filter(([o, x]) => x.v === v && !o.own).sort((a, b) => sp(a[0].id).dex - sp(b[0].id).dex || a[0].cp - b[0].cp); return { spare: of('spare'), trade: of('trade') }; }
 /* A changed CP or species, or a new entry, after the list was read: the entry remembers it until the list is read again. */
 export const since = (e, was) => { if (!store.list) return; if (!was) e.nw = 1; else if ((was[0] !== e.id || was[1] !== e.cp) && !e.was && !e.nw) e.was = was; };
 export const settleAll = () => { let n = 0; for (const e of store.box) if (e.nw || e.was) { delete e.nw; delete e.was; n++; } if (n) store.save('box'); };
-/* The searches for everyone who goes. l: entries of the box, P: items that were only in the list, c: compareNow().
-   Each search can find at most n Pokémon, all of them leaving: { n, s, items, us }. left: how many share their numbers with someone who stays.
-   Those without IVs come first. Their HP isn't known, so their search may also bring up entries of the box that go anyway. */
-export function goBatches(l, P, box, c) {
-  const set = new Set(l), pick = new Set(P), with1 = new Set(), B1 = listBatches(P, [...box.filter(e => !set.has(e)), ...(c?.odd || []), ...(c?.fresh || []).filter(o => !pick.has(o))]), parts = s => s.split('&').map(x => new Set(x.split(','))), count = s => { const [d, q, h] = parts(s), f = o => d.has(String(sp(o.id).dex)) && q.has('cp' + o.cp) && (!h || !o.hp || h.has('hp' + o.hp)); return P.filter(f).length + l.filter(f).length; }; // one search may also find someone of a later one
-  const all = B1.batches.map(b => { const [d, q] = parts(b.s), us = l.filter(e => !with1.has(e) && d.has(String(sp(e.id).dex)) && q.has('cp' + e.cp)); us.forEach(e => with1.add(e)); return { n: count(b.s), s: b.s, items: b.l, us }; });
-  const A = safeBatches(l.filter(e => !with1.has(e)), box, 30, c ? [...c.fresh, ...c.odd] : []), out = new Set(A.twins); for (const b of A.batches) { const [d, q, h] = parts(b.s), us = l.filter(e => !with1.has(e) && !out.has(e) && d.has(String(sp(e.id).dex)) && q.has('cp' + e.cp) && h.has('hp' + e.hp)); us.forEach(e => with1.add(e)); all.push({ n: count(b.s), s: b.s, items: [], us }); }
-  return { all, left: B1.twins.length + A.twins.length };
+/* ---------- one search for everyone who goes ---------- */
+/* In the game “,” (or) comes before “&” (and), so a search is a list of conditions that all have to hold. “If it's a Pidgey, its CP is
+   one of these” is the condition !16,cp52,cp310. One of those per species, and the species themselves at the end, find exactly the ones
+   that go and nobody else, however many there are. END matches nobody. It's there to be seen: the game's search bar shows the end of
+   what was pasted, so if END isn't there, part of the search is missing and it would find far too many.
+   l: entries of the box that go, P: items that were only in the list, stay: everyone else, as { id, cp, hp }, without id when it isn't clear. */
+export const END = '000'; // a number nobody has. Even cut short it finds nobody, unlike a letter: “z” alone would bring up every Zubat
+const dexOf = o => sp(o.id).dex, tops = o => { const a = [...o.iv].sort((x, y) => x - y); return a[0] > 10 && a[2] === 15; };
+/* What the game itself keeps out of every transfer search, whatever the app believes: one of a kind, and anything with a tag that wasn't allowed to go. */
+export const SAFE = '&!dynamax&!gigantamax&!4*&!@special&!xxl&!shiny&!costume&!background&!favorite&!lucky&!legendary&!mythical&!ultrabeasts&0-2attack,0-2defense,0-2hp,!4attack&0-2attack,0-2defense,0-2hp,!4defense&0-2attack,0-2defense,0-2hp,!4hp'; // the last three: nobody who could be a 96, a 98 or perfect, all with 11 or more in everything and a 15 somewhere
+/* Why the big search would pass over an entry of the box. A tag that wasn't allowed to go protects it. The others get an exact search of their own, one that knows their HP too. @special also covers Frustration and Return, so Shadow and purified ones belong there. */
+const held = (e, ok) => (e.tg || []).some(t => !ok.has(t.toLowerCase())) ? 'tag' : tops(e) || e.nw || e.sh || e.sy || e.lk || e.co || e.bg || e.lb || e.lq || e.bb || sp(e.id).tags?.some(t => /^(legendary|mythical|ultrabeast)$/.test(t)) || (e.mv || []).some(m => m && isElite(e.id, m)) ? 'own' : null;
+/* The conditions, one or more per species. others: 'species|CP' → { hp: of those who stay, any: someone's HP isn't known }, blind: CPs of Pokémon nobody could make out. */
+function conditions(l, others, blind) {
+  const D = new Map(), S = [], twins = []; for (const x of l) { const d = dexOf(x), m = D.get(d) || D.set(d, new Map()).get(d); (m.get(x.cp) || m.set(x.cp, []).get(x.cp)).push(x); }
+  for (const [d, m] of D) { const cps = [], hps = [], who = []; for (const [cp, g] of m) { const s = others.get(d + '|' + cp); if (blind.has(cp) || s?.any) { twins.push(...g); continue; } const can = s ? g.filter(x => x.hp && !s.hp.has(x.hp)) : g; if (can.length < g.length) twins.push(...g.filter(x => !can.includes(x))); if (!can.length) continue; cps.push(cp); who.push(...can); if (s) hps.push(`!${d},!cp${cp},${[...new Set(can.map(x => 'hp' + x.hp))].join(',')}`); } if (who.length) S.push({ d, who, s: [`!${d},${cps.sort((a, b) => b - a).map(c => 'cp' + c).join(',')}`, ...hps] }); }
+  return { S: S.sort((a, b) => a.d - b.d), twins };
+}
+/* A species cut short, 13 from 133, would bring up another one, so those are ruled out first. */
+const write = (S, guard) => { const ds = S.map(x => x.d), has = new Set(ds), cut = [...new Set(ds.flatMap(d => [...String(d)].slice(0, -1).map((_, i) => +String(d).slice(0, i + 1))))].filter(d => !has.has(d)); return `${S.flatMap(x => x.s).join('&')}${cut.map(d => '&!' + d).join('')}${guard}&${ds.join(',')},${END}`; };
+/* parts: into how many searches to split it, in case the game doesn't take it whole. late: days since the list was read. Nobody caught after that is known, so
+   nobody caught after that may be found. Returns { all: [{ n, s, us, items, own }…], twins: same numbers as someone who stays, tagged: protected by a tag, tag: how many may be }. */
+export function goSearch(l, P, box, c, settings = {}, parts = 1, late = 0) {
+  const set = new Set(l), pick = new Set(P), ok = new Set(allowed(settings).map(t => t.toLowerCase())), stay = new Map(), blind = new Set(), note = (m, o, hp) => { if (!o.cp) return; if (!o.id || o.hazy) { blind.add(o.cp); return; } const k = dexOf(o) + '|' + o.cp, s = m.get(k) || m.set(k, { hp: new Set(), any: false }).get(k); hp ? s.hp.add(hp) : s.any = true; };
+  for (const e of box) if (!set.has(e)) note(stay, e, e.hp); for (const o of [...(c?.odd || []), ...(c?.fresh || [])]) if (!pick.has(o)) note(stay, o);
+  const why = new Map(l.map(e => [e, held(e, ok)])), tagged = l.filter(e => why.get(e) === 'tag'), own = l.filter(e => why.get(e) === 'own'), main = [...l.filter(e => !why.get(e)), ...P]; for (const e of tagged) note(stay, e, e.hp);
+  const copy = () => new Map([...stay].map(([k, s]) => [k, { hp: new Set(s.hp), any: s.any }])), A = copy(), B = copy(); own.forEach(e => note(A, e, e.hp)); main.forEach(x => note(B, x, x.hp));
+  const a = conditions(main, A, blind), b = conditions(own, B, blind), N = a.S.reduce((n, x) => n + x.who.length, 0), lists = []; for (const x of a.S) { const t = lists[lists.length - 1]; if (t && (lists.length >= parts || t.n + x.who.length / 2 <= N / parts)) { t.l.push(x); t.n += x.who.length; } else lists.push({ l: [x], n: x.who.length }); }
+  const guard = `${SAFE}${tagGuard(settings)}${late > 0 ? `&!age0${late > 1 ? '-' + (late - 1) : ''}` : ''}`, one = (S, g, own) => { const who = S.flatMap(x => x.who); return { n: who.length, s: write(S, g), us: who.filter(x => set.has(x)), items: who.filter(x => !set.has(x)), own }; };
+  const exact = b.S.map(x => ({ ...x, s: [`!${x.d},${[...new Set(x.who.map(e => 'cp' + e.cp))].join(',')}`, ...[...new Set(x.who.map(e => e.cp))].map(cp => `!${x.d},!cp${cp},${[...new Set(x.who.filter(e => e.cp === cp).map(e => 'hp' + e.hp))].join(',')}`)] }));
+  return { all: [...lists.map(g => one(g.l, guard, false)), ...(exact.length ? [one(exact, '', true)] : [])], twins: [...a.twins, ...b.twins], tagged, tag: P.filter(o => o.tag).length };
+}
+/* What a recording of the search's result shows, compared with who was meant to be in it. ok: entries and items that were seen and may go,
+   bad: [what the recording shows, why it should stay, who it was taken for]. */
+export function checkFound(r, b) {
+  const want = new Map(); for (const x of [...b.us, ...b.items]) { const k = dexOf(x) + '|' + x.cp; (want.get(k) || want.set(k, []).get(k)).push(x); } const ok = [], bad = [], dim = [], us = new Set(b.us);
+  for (const o of r.items) { if (!o.cp) { dim.push(o); continue; } const g = o.id && !o.hazy && want.get(dexOf(o) + '|' + o.cp); if (!g?.length) { dim.push(o); continue; } const x = g.find(x => !!x.sy === !!o.sy && !!x.lk === !!o.lk) || g[0], e = us.has(x); g.splice(g.indexOf(x), 1); const why = o.lb && !(e && (x.lb || x.lq)) ? 'has a league mark in its name' : o.sy && !x.sy ? 'is shiny' : o.lk && !x.lk ? 'is Lucky' : o.bb ? 'is a Best Buddy' : o.co && !x.co ? 'wears a costume' : o.bg && !x.bg ? 'has a special background' : o.mx ? 'is a Max Pokémon' : o.iv && !e && o.iv[0] + o.iv[1] + o.iv[2] >= 43 ? 'has IVs worth keeping in its name' : null; why ? bad.push([o, why, x]) : ok.push(x); }
+  /* covered names: the one that's left with that CP is who it is */
+  const lost = []; for (const o of dim) { const g = o.cp && (!o.id || o.hazy) ? [...want.values()].filter(l => l.some(x => x.cp === o.cp)) : []; if (g.length === 1 && g[0].filter(x => x.cp === o.cp).length === 1 && !o.lb) ok.push(g[0].splice(0, 1)[0]); else lost.push(o); }
+  const total = r.head?.n || r.total || null, seen = r.items.length; return { ok, bad, lost, seen, total, whole: total !== null && total === b.n && !bad.length };
 }

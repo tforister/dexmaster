@@ -67,12 +67,14 @@ function range(o, sid, cap, max) { const { i, l } = could(o), T = allPcts(sp(sid
 /* ---------- the plan ---------- */
 export const WORTH = .6, ENOUGH = [98, 98, 99]; // below WORTH an IV difference isn't worth a power-up (CLEAR in keep.js). With one at ENOUGH percent of perfect, by tier, there's nothing left to look for.
 const rare = id => sp(id).tags?.some(t => /^(legendary|mythical|ultrabeast)$/.test(t)), fk = id => DB.sp.get(id)?.family?.id || plain(id);
+/* It might be a 96, a 98 or a perfect one. The trainer keeps those, so it's never spare before its IVs are known. */
+export const high = o => could(o).i.some(v => (v >> 8) + (v >> 4 & 15) + (v & 15) >= 43);
 export const treasure = o => o.sy ? 'shiny' : o.co ? 'in costume' : o.bg ? 'with a background' : o.lk ? 'Lucky' : o.mx ? 'for Max Battles' : o.bb ? 'a Best Buddy' : o.sh === 1 ? 'Shadow' : null;
 /* fresh: the ones in the list but not in the box (compare in roster.js). ev: the verdicts on the box. In steps, so the screen never freezes.
    Gives a Map from each of them to { v, why, q, round, jobs, opt }: v is need, stay, spare or trade. q is the job behind it, with the best
    it could be (hi), the worst (lo) and what's there already (best, who). Shinies are a collection of their own: they always stay, and
    opt marks the ones whose IVs could matter. */
-export function* plan(fresh, box, ev, { maxLv = 50 } = {}) {
+export function* plan(fresh, box, ev, { maxLv = 50, ones = true } = {}) {
   const out = new Map(), fam = new Map(), at = (m, k) => m.get(k) || m.set(k, []).get(k), own = new Map(); for (const o of fresh) at(fam, fk(o.id) + (o.sh === 1 ? '|s' : '')).push(o); for (const e of box) at(own, fk(e.id) + (e.sh === 1 ? '|s' : '')).push(e); const stars = new Set([...raidTop()].flatMap(([, l]) => [...l]));
   for (const [key, G] of fam) {
     const B = own.get(key) || [], work = new Map(); // job → who could do it
@@ -83,7 +85,7 @@ export function* plan(fresh, box, ev, { maxLv = 50 } = {}) {
     const one = new Map(); for (const e of B) if (ev.res.get(e.u)?.v !== 'move') one.set(e.id, e); // somebody of each species stays
     for (const o of [...G].sort((a, b) => b.cp - a.cp)) {
       const p = out.get(o), need = p.jobs.filter(q => q.need && q.j.tier > 0).sort((a, b) => a.round - b.round || b.j.v - a.j.v)[0], holds = p.jobs.filter(q => q.who === o).sort((a, b) => b.j.v - a.j.v)[0], t = treasure(o); p.t = t;
-      if (o.sy) Object.assign(p, { v: 'stay', why: t, q: need, opt: !!need }); else if (need) Object.assign(p, { v: 'need', q: need, round: need.round }); else if (holds && holds.j.tier > 0) Object.assign(p, { v: 'stay', q: holds, why: 'job' }); else if (o.own) Object.assign(p, { v: 'stay', why: 'yours' }); else if (o.lb) Object.assign(p, { v: 'stay', why: 'mark' }); else if (t) Object.assign(p, { v: 'stay', why: t }); else if (six.has(o)) Object.assign(p, { v: 'stay', why: 'raids' }); else if (holds || p.jobs.some(q => q.need)) Object.assign(p, { v: 'stay', q: holds || p.jobs.find(q => q.need), why: 'cup' }); else if (!one.has(o.id)) Object.assign(p, { v: 'stay', why: 'only' }); else if (!rare(o.id)) p.v = 'spare'; else if (swap(o)) p.v = 'trade'; else Object.assign(p, { v: 'stay', why: 'rare' });
+      if (o.sy) Object.assign(p, { v: 'stay', why: t, q: need, opt: !!need }); else if (need) Object.assign(p, { v: 'need', q: need, round: need.round }); else if (holds && holds.j.tier > 0) Object.assign(p, { v: 'stay', q: holds, why: 'job' }); else if (o.own) Object.assign(p, { v: 'stay', why: 'yours' }); else if (o.lb) Object.assign(p, { v: 'stay', why: 'mark' }); else if (t) Object.assign(p, { v: 'stay', why: t }); else if (six.has(o)) Object.assign(p, { v: 'stay', why: 'raids' }); else if (holds || p.jobs.some(q => q.need)) Object.assign(p, { v: 'stay', q: holds || p.jobs.find(q => q.need), why: 'cup' }); else if (!one.has(o.id)) Object.assign(p, { v: 'stay', why: 'only' }); else if (ones && high(o)) Object.assign(p, { v: 'stay', why: 'high' }); else if (!rare(o.id)) p.v = 'spare'; else if (swap(o)) p.v = 'trade'; else Object.assign(p, { v: 'stay', why: 'rare' });
       if (p.v !== 'spare' && p.v !== 'trade' && !t) one.set(o.id, o);
     }
     yield;
@@ -97,6 +99,7 @@ export const queue = p => [...p].filter(([, x]) => x.v === 'need').sort(([, a], 
 /* The reason in one line, with the numbers it rests on. */
 const pc = v => `${(Math.floor(v * 10 + 1e-6) / 10).toFixed(1).replace('100.0', '100')}%`, form = (o, j) => sp(j.sid).mega || plain(j.sid) !== o.id ? ` as ${name(j.sid)}` : '', whose = w => w ? `your CP ${w.cp.toLocaleString('en-US')} ${w.sh === 1 ? 'Shadow ' : ''}${name(w.id)}` : 'yours';
 export function because(o, x) {
+  if (x.why === 'high') return 'Could be a 96, a 98 or a perfect one. Its IVs aren’t known yet';
   const q = x.q || x.jobs.filter(q => q.j.tier > 0 && q.hi).sort((a, b) => b.j.v - a.j.v)[0] || x.jobs.filter(q => q.hi).sort((a, b) => b.hi - a.hi)[0]; if (!q) return 'No league, cup or raid needs it';
   const at = `for ${jobPlace(q.j)}${form(o, q.j)}`; if (x.v === 'need') return q.best ? `Could be ${pc(q.hi)} ${at}. ${whose(q.who)[0].toUpperCase() + whose(q.who).slice(1)} is ${pc(q.best)}` : `Could be your first ${at}`;
   return q.best > q.hi ? `At most ${pc(q.hi)} ${at}. ${whose(q.who)[0].toUpperCase() + whose(q.who).slice(1)} is ${pc(q.best)}` : `At most ${pc(q.hi)} ${at}, hardly more than ${whose(q.who)} with ${pc(q.best)}`;

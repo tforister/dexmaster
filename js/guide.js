@@ -2,7 +2,7 @@
 // and gives the AI read-only lookups. Nothing here needs the network beyond the app's data files.
 import { DB, load, sp, name, full, plain, megaBase, bare, mvName, isElite, format, formatFor, rotationsNow, fname, find, jarOf } from './db.js';
 import { LEAGUES, topIvs, eff, TYPES } from './calc.js';
-import { specId, line, evoCost, teamOwn, costTo, safeBatches, own } from './boxlogic.js';
+import { specId, line, evoCost, teamOwn, costTo, safeBatches, own, tagGuard } from './boxlogic.js';
 import { counters, raidParty } from './raid.js';
 import { heldFor, markText, withMega } from './keep.js';
 import { cover, coverText, rareOf } from './candy.js';
@@ -62,9 +62,8 @@ export function spotMove(text, list) {
 const MAXQ = /\bdynamax|\bgigantamax|\bg-?max\b|\bd-?max\b|max (battle|move|attack|guard|spirit|monday|particle|pokemon)|power spot|\bd ?& ?g\b/;
 /* Everyday wordings for the same question. */
 export const ASKS = { dust: /stardust|\bdust\b|power(ing|ed)?[ -]?up|level(l?ing|led)?[ -]?up|max(ing|ed)?[ -](out|up)|\bbuild|invest|upgrad|work(ing)? on\b|focus on/, clean: /transfer|clean|declutter|storage|\bspace\b|get rid|\btoss\b|delete|release (them|some|my)|search (string|list|term)/, team: /\bteams?\b|line ?up|\btrio\b/, odd: /uniqu|unusual|off.?meta|spic|different|surpris|weird|creative|\bfun\b|original|nobody|not meta/, ideas: /(what|which|any|some|good|best).{0,40}\bquestions?\b|what (can|should|could) (i|you) (ask|do for me|help)/ };
-/* Things a transfer search should always step around: shinies, costumes, backgrounds, favorites and the trainer's own keep tags. */
-const WORDS = new Set(['shiny', 'costume', 'background', 'favorite', 'lucky', 'shadow', 'purified', 'legendary', 'mythical']);
-export const guardStr = settings => '&!dynamax&!gigantamax&!4*&!@special' + (settings?.shiny === false ? '' : '&!shiny&!costume&!background&!favorite' + (settings?.tags || []).filter(t => t.keep && /^[\p{L}\p{N} ]+$/u.test(t.n) && !WORDS.has(t.n.toLowerCase())).map(t => `&!#${t.n}`).join('')); // a Max Pokémon that was never scanned can look just like its normal twin. 4* is a perfect one, @special knows an attack that takes an Elite TM
+/* Things a transfer search should always step around: shinies, costumes, backgrounds, favorites, XXL ones and everyone with a tag. */
+export const guardStr = settings => '&!dynamax&!gigantamax&!4*&!@special&!xxl' + (settings?.shiny === false ? '' : '&!shiny&!costume&!background&!favorite') + tagGuard(settings); // a Max Pokémon that was never scanned can look just like its normal twin. 4* is a perfect one, @special knows an attack that takes an Elite TM
 /* What the clean-up tool would hand over: counts, reasons and safe search strings. */
 export function cleanUp(box, ev, settings, max = 4) {
   const l = box.filter(e => ev?.res.get(e.u)?.v === 'move').sort((a, b) => sp(a.id).dex - sp(b.id).dex); if (!l.length) return { n: 0, copy: [], more: 0 }; const { batches, twins } = safeBatches(l, box), x = guardStr(settings);

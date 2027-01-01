@@ -131,6 +131,10 @@ export function own(box, sid, fmt, maxLv = 50) {
 export const teamOwn = (box, ids, fmt, maxLv) => { const m = ids.map(i => own(box, i, fmt, maxLv)); return { m, missing: m.filter(x => x.st === 'none').length, ready: m.filter(x => x.st === 'ready').length, dust: m.reduce((s, x) => s + (x.st === 'build' ? x.cost.dust : 0), 0) }; };
 
 /* ---------- in-game search strings ---------- */
+/* The trainer tags everyone who stays, so a transfer search only ever shows Pokémon without a tag, or with one that says “sort this out later”.
+   That way tags the app has never heard of protect too. settings.goTags: the tags that may go, once the trainer has chosen. */
+export const plainTag = n => /^[\p{L}\p{N} ]+$/u.test(n), allowed = s => (s?.tags || []).filter(t => s.goTags ? s.goTags.includes(t.n) : !t.keep && /later|sort|transfer|trash|delete/i.test(t.n)).map(t => t.n).filter(plainTag);
+export const tagGuard = s => { const ok = allowed(s); return `&${['!#', ...ok.map(n => '#' + n)].join(',')}${ok.length ? (s?.tags || []).filter(t => t.keep && plainTag(t.n) && !ok.includes(t.n)).map(t => `&!#${t.n}`).join('') : ''}`; };
 export const oneStr = e => `${sp(e.id).dex}&cp${e.cp}&hp${e.hp}`;
 const str = l => { const u = f => [...new Set(l.map(f))].join(','); return `${u(e => sp(e.id).dex)}&${u(e => 'cp' + e.cp)}&${u(e => 'hp' + e.hp)}`; };
 /* "1,2&cp10,cp20" matches any mix of those numbers, so a big string can also catch a Pokémon you want to
@@ -145,15 +149,7 @@ export function safeBatches(list, box, max = 30, more = storage.rest()) { // mor
     if (clash(none, e)) { twins.push(e); continue; }
     let g = out.find(g => g.l.length < max && !clash(g, e)); if (!g) out.push(g = mk()); g.l.push(e); g.d.add(sp(e.id).dex); g.c.add(e.cp); g.h.add(e.hp);
   }
-  return { batches: out.map(({ l }) => ({ n: l.length, s: str(l) })), twins };
-}
-/* The same for Pokémon only seen in the list: species and CP are all there is, so nobody who stays may share a pair of them.
-   others: everyone who stays, { id, cp }, null where it couldn't be read. */
-export function listBatches(list, others, max = 50) {
-  const by = new Map(), blind = new Set(), at = d => by.get(d) || by.set(d, new Set()).get(d), out = [], twins = []; for (const o of others) { const d = !o.hazy && sp(o.id)?.dex; if (d && o.cp) at(d).add(o.cp); else if (o.cp) blind.add(o.cp); } const no = new Set();
-  const hit = (d, c) => blind.has(c) || (by.get(d) || no).has(c), clash = (g, dx, cp) => { if (hit(dx, cp)) return true; for (const c of g.c) if (hit(dx, c)) return true; for (const d of g.d) if (hit(d, cp)) return true; return false; };
-  for (const o of list) { const dx = sp(o.id).dex; if (hit(dx, o.cp)) { twins.push(o); continue; } let g = out.find(g => g.l.length < max && !clash(g, dx, o.cp)); if (!g) out.push(g = { l: [], d: new Set(), c: new Set() }); g.l.push(o); g.d.add(dx); g.c.add(o.cp); }
-  return { batches: out.map(g => ({ n: g.l.length, l: g.l, s: `${[...g.d].join(',')}&${[...g.c].map(c => 'cp' + c).join(',')}` })), twins };
+  return { batches: out.map(({ l }) => ({ n: l.length, s: str(l), l })), twins };
 }
 /* ---------- matching a scan to the box ---------- */
 const within = (a, b) => { a = String(a); b = String(b); let i = 0; for (const c of b) if (c === a[i]) i++; return i === a.length; };

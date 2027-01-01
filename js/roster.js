@@ -19,14 +19,15 @@ export function fromName(o) {
   const nm = o.nm; if (!nm || !o.id || !o.cp) return null; const b = sp(o.id).baseStats, lv = iv => levelsFor(b, iv, o.cp, null), keep = l => { const s = new Map(); for (const iv of l) { const v = lv(iv); if (v.length) s.set(iv.join(), { iv, lv: v[0] }); } return [...s.values()]; }; let l = null;
   if (nm.iv) { const c = [], top = nm.iv.map(z => z.slice(0, 3)); for (const [a, p] of top[0]) for (const [d, q] of top[1]) for (const [h, r] of top[2]) if (a < 16 && d < 16 && h < 16 && (nm.pct === null || Math.round((a + d + h) / 45 * 100) === nm.pct)) c.push([p + q + r, [a, d, h]]); c.sort((x, y) => x[0] - y[0]); l = keep(c.map(x => x[1])); const w = x => c.find(y => y[1].join() === x.iv.join())[0]; if (l.length > 1 && w(l[0]) < w(l[1]) * .6) l = [l[0]]; }
   else if (nm.pct !== null && (o.sh !== 2 || nm.pct === 100)) l = keep(by(nm.pct));
-  else if (nm.rank?.n != null && o.sh !== 2) { const caps = nm.rank.l ? [{ L: 500, G: 1500, U: 2500, M: 10000 }[nm.rank.l]] : [o.cp > 1500 ? 2500 : 1500], t = nm.rank.n === 100 ? '100' : nm.rank.n.toFixed(1), c = []; for (const cap of caps) for (const { id } of line(o.id)) for (const max of [50, 51, 40]) c.push(...(ranked(id, cap, max).get(t) || [])); l = keep(c); }
+  else if (nm.rank?.n != null && nm.rank.l && o.sh !== 2) { const caps = [{ L: 500, G: 1500, U: 2500, M: 10000 }[nm.rank.l]], t = nm.rank.n === 100 ? '100' : nm.rank.n.toFixed(1), c = []; for (const cap of caps) for (const { id } of line(o.id)) for (const max of [50, 51, 40]) c.push(...(ranked(id, cap, max).get(t) || [])); l = keep(c); }
   return !l ? null : l.length === 1 ? { ...l[0], n: 1 } : { n: l.length };
 }
 /* The league someone wrote in its name, as the box keeps it. */
-const markIn = o => o.nm?.rank?.l ? o.nm.rank.l + (o.nm.rank.n ?? '') : null, markFor = (o, iv) => { const m = /^([LGUM])([\d.]*)$/.exec(o.lb || ''); return m ? markFromName({ id: o.id, iv }, { l: m[1], n: m[2] ? +m[2] : null, nm: bare(o.id) }) || [m[1]] : null; };
+/* “?” is a league mark whose letter wasn't clear. It still is one: nobody who has it may be let go on the strength of the list alone. */
+const markIn = o => o.nm?.rank ? (o.nm.rank.l || '?') + (o.nm.rank.n ?? '') : null, markFor = (o, iv) => { const m = /^([LGUM?])([\d.]*)$/.exec(o.lb || ''), l = m?.[1] === '?' ? null : m?.[1]; return m ? markFromName({ id: o.id, iv }, { l, n: m[2] ? +m[2] : null, nm: bare(o.id) }) || (l ? [l] : null) : null; };
 
 /* ---------- keeping the list ---------- */
-const F = ['sy', 'lk', 'sh', 'mx', 'bb', 'bg', 'hazy', 'own']; // one digit each. own: the trainer said it stays
+const F = ['sy', 'lk', 'sh', 'mx', 'bb', 'bg', 'hazy', 'own', 'tag']; // one digit each. own: the trainer said it stays
 export const pack = l => l.map(o => [o.id || '', o.cp || '', F.map(f => o[f] || 0).join(''), o.co || '', o.iv ? o.iv.map(v => v.toString(16)).join('') + o.lv : '', o.lb || '', o.f || ''].join('|').replace(/\|+$/, ''));
 export const unpack = l => l.map((t, i) => { const [id, cp, f = '', co, iv, lb, q] = t.split('|'), o = { i, id: id || null, cp: +cp || null }; F.forEach((k, n) => { if (+f[n]) o[k] = +f[n]; }); if (co) o.co = co; if (iv) { o.iv = [...iv.slice(0, 3)].map(c => parseInt(c, 16)); o.lv = +iv.slice(3); } if (lb) o.lb = lb; if (q) o.f = q; return o; }).filter(o => !o.id || sp(o.id));
 /* One recording becomes a part: the Pokémon and the stretches it covers, from a high CP to a low one. */
@@ -69,14 +70,16 @@ export function compare(list, box) {
 }
 /* What the list adds to an entry that's already known: only things it shows, nothing is ever cleared. */
 const LOOKS = ['sy', 'lk', 'bb', 'mx', 'co', 'bg'];
-function learn(e, o) { let n = 0; for (const k of LOOKS) if (o[k] && e[k] !== o[k] && !(k === 'co' && e.co)) { e[k] = o[k]; n = 1; } if (o.sh && !e.sh) { e.sh = o.sh; n = 1; } if (o.lb && !e.lb) { e.lb = markFor(o, e.iv); n = 1; } return n; }
+function learn(e, o) { let n = 0; for (const k of LOOKS) if (o[k] && e[k] !== o[k] && !(k === 'co' && e.co)) { e[k] = o[k]; n = 1; } if (o.sh && !e.sh) { e.sh = o.sh; n = 1; } return learnMark(e, o) || n; }
+/* A league mark nobody could make sense of (`lq`) still means: this one is for battles. */
+export function learnMark(e, o) { if (!o.lb || e.lb || e.lq) return 0; const m = markFor(o, e.iv); if (m) e.lb = m; else e.lq = 1; return 1; }
 export const learns = (o, e) => !!learn({ ...e }, o);
 /* Writes the sure things into the box: new looks, new CPs, and new Pokémon whose IVs the name gave away. Returns what it did and the
    entries as they were. Nobody is removed here. */
 export function apply(c, box, uid, at) {
   const was = [], add = []; let looks = 0; for (const [o, e] of c.same) { const old = { ...e }; if (learn(e, o)) { was.push(old); looks++; } }
   for (const { o, e, iv, lv } of c.up) { was.push({ ...e }); const moved = o.id !== e.id; Object.assign(e, { id: o.id, cp: o.cp, iv, lv, hp: hpAt(sp(o.id).baseStats, iv, lv) }); if (o.sh === 2) e.sh = 2; if (moved) delete e.kg; learn(e, o); }
-  for (const o of c.fresh) if (o.iv) { const lb = o.lb && markFor(o, o.iv), e = { u: uid(), id: o.id, cp: o.cp, hp: hpAt(sp(o.id).baseStats, o.iv, o.lv), iv: o.iv, lv: o.lv, sh: o.sh || 0, ni: 1, at }; for (const k of LOOKS) if (o[k]) e[k] = o[k]; if (lb) e.lb = lb; add.push(e); }
+  for (const o of c.fresh) if (o.iv) { const lb = o.lb && markFor(o, o.iv), e = { u: uid(), id: o.id, cp: o.cp, hp: hpAt(sp(o.id).baseStats, o.iv, o.lv), iv: o.iv, lv: o.lv, sh: o.sh || 0, ni: 1, at }; for (const k of LOOKS) if (o[k]) e[k] = o[k]; if (lb) e.lb = lb; else if (o.lb) e.lq = 1; add.push(e); }
   const gone = new Set((c.twice || []).map(e => e.u)); return { was, add, looks, cut: c.twice || [], box: [...add, ...box.filter(e => !gone.has(e.u))] };
 }
 
