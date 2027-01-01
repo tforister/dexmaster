@@ -502,3 +502,21 @@ test('the search header: its text and count name the search, prove it was seen i
 test('the next ones to appraise come as a search that brings up nobody else', async () => {
   const { list, c, R } = await madeUp(77, 900), want = c.fresh.filter((_, i) => i % 3 === 0); let left = want.slice(), runs = 0; while (left.length && runs++ < 40) { const f = R.pickBatch(left, list.items, 60), [d, cp] = f.s.split('&').map(x => new Set(x.split(','))), hit = list.items.filter(o => d.has(String(D.sp(o.id).dex)) && cp.has('cp' + o.cp)); assert.equal(hit.length, f.n); assert.ok(f.n <= 60 && f.l.length > 0); assert.equal(hit.filter(o => left.includes(o)).length, f.l.length); if (left.length > 200) assert.ok(f.extra < 6, `${f.extra} extra`); const s = new Set(f.l); left = left.filter(o => !s.has(o)); } assert.equal(left.length, 0);
 });
+test('the Transfer list: each search finds only Pokémon that go, never more than it says, and unclear ones could be anybody', async () => {
+  const S = await import('../js/storage.js'), P = await import('../js/plan.js'); for (const seed of [13, 57]) {
+    const { box, list, c, r, R } = await madeUp(seed, 900); list.items.forEach((o, i) => { if (i % 40 === 7) o.hazy = 1; }); const c2 = R.compare(list, box), ev = B.evaluate(box, {}), p = P.planNow(c2.fresh, box, ev), l = box.filter(e => ev.res.get(e.u).v === 'move'), sl = S.spares(p), sp1 = sl.spare.map(x => x[0]); assert.ok(l.length > 10 && sp1.length > 10, `${l.length} and ${sp1.length}`);
+    const { all, left } = S.goBatches(l, sp1, box, c2), go = new Set([...l, ...sp1]), stay = [...box.filter(e => !go.has(e)), ...c2.fresh.filter(o => !go.has(o)), ...c2.odd]; let done = new Set();
+    for (const b of all) { const [d, q, h] = b.s.split('&').map(x => new Set(x.split(','))), hit = o => (o.hazy || d.has(String(D.sp(o.id).dex))) && q.has('cp' + o.cp) && (!h || !o.hp || h.has('hp' + o.hp)); assert.deepEqual(stay.filter(hit), [], 'nobody who stays'); assert.equal([...go].filter(hit).length, b.n); for (const x of [...b.items, ...b.us]) { assert.ok(!done.has(x), 'each one once'); done.add(x); assert.ok(hit(x)); } }
+    assert.equal(done.size + left, l.length + sp1.length, 'everyone is in a search or named as left out');
+  }
+});
+test('after the list was read: new catches, power-ups and covered names don’t turn into strangers or go missing', async () => {
+  const R = await import('../js/roster.js'), a = mon('a', 'pidgey', [3, 9, 9], 12), up = mon('b', 'machop', [1, 15, 14], 20), old = mon('b', 'machop', [1, 15, 14], 12), fresh = mon('c', 'gulpin', [4, 15, 15], 18), dim = { ...mon('d', 'grimer', [5, 5, 5], 17), kg: 30.12 };
+  const L = { items: [{ id: 'pidgey', cp: a.cp }, { id: 'machop', cp: old.cp }, { id: 'muk', cp: dim.cp, hazy: 1 }], total: 3, sorted: true, spans: [[5000, 10]] };
+  let c = R.compare(L, [a, up, fresh, dim]); assert.ok(c.gone.length || c.up.length || c.unsure.length, 'without the notes it looks as if something changed');
+  c = R.compare(L, [a, { ...up, was: ['machop', old.cp] }, { ...fresh, nw: 1 }, dim]); assert.equal(c.same.length, 3); assert.deepEqual(c.later.map(e => e.u), ['c']); for (const k of ['fresh', 'gone', 'unsure', 'odd', 'up', 'twice']) assert.equal(c[k].length, 0, k);
+  c = R.compare({ ...L, items: [{ id: 'pidgey', cp: a.cp }, { id: 'machop', cp: up.cp }, { id: 'gulpin', cp: fresh.cp }, L.items[2]] }, [a, { ...up, was: ['machop', old.cp] }, { ...fresh, nw: 1 }, dim]); assert.equal(c.same.length, 4, 'a newer list shows them as they are now');
+});
+test('the gesture file numbers each phrase the same way every time, and no two alike', async () => {
+  const GS = await import('../js/gesture.js'), ids = f => [...f.matchAll(/<key>(Custom\.[\d.]+)<\/key>/g)].map(m => m[1]), a = ids(GS.gestureFile({ w: 440, h: 956, now: 1.79e9 })), b = ids(GS.gestureFile({ w: 440, h: 956, now: 1.8e9, pace: 1 })), only = ids(GS.gestureFile({ w: 440, h: 956, only: 'list' })); assert.equal(new Set(a).size, GS.COMMANDS.length); assert.deepEqual(a, b); assert.ok(only.length === 3 && only.every(x => a.includes(x)));
+});

@@ -1,6 +1,12 @@
 // What's new, shown once after an update. Newest first. go: the screen that has it.
-export const VERSION = '6.5';
+export const VERSION = '6.6';
 export const NEWS = [
+  { v: '6.6', items: [
+    ['One Transfer list', 'It now includes the spares you never had to appraise, each with the reason it can go. Transfer, tap the button, and the next searches appear.', '#box-clean', 'Box, Clean up'],
+    ['No tag means new', 'Save the search you use for untagged Pokémon. Record those after a day out, and the app sorts them: who can go, who stays and what for, then one tag for the rest.', '#add-scan', 'Add, Scan'],
+    ['Your list stays up to date', 'Transfers, new catches and power-ups no longer leave strangers behind in your list.', '#add-list', 'Add, Whole list'],
+    ['Only one phrase works?', 'Commands that were imported twice most likely get in each other’s way. The new gesture file avoids that.', '#add-guide', 'Add, Scan your whole box']
+  ] },
   { v: '6.5', items: [
     ['What’s next, to the end', 'After you read your list, the app says who still needs an appraisal, one search of 100 at a time, and settles the rest by itself: who stays, who’s spare, who’s better traded.', '#add-list', 'Add, Whole list'],
     ['Let the game sort for you', 'Scroll through three quick searches once, about 4 minutes, and roughly a quarter of the appraisals fall away.', '#add-list', 'Add, Whole list'],

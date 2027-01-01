@@ -137,10 +137,10 @@ const str = l => { const u = f => [...new Set(l.map(f))].join(','); return `${u(
    keep. This splits the list so that no batch matches anything else in the box. */
 export const storage = { rest: () => [] }; // who's in the storage list but not in the box. js/storage.js fills this in
 export function safeBatches(list, box, max = 30, more = storage.rest()) { // more: their HP isn't known, so any HP could be theirs
-  const pick = new Set(list.map(e => e.u)), others = [...box.filter(e => !pick.has(e.u)), ...more.filter(o => o.id && o.cp)], out = [];
+  const pick = new Set(list.map(e => e.u)), others = [...box.filter(e => !pick.has(e.u)), ...more.filter(o => o.id && o.cp && !o.hazy)], blind = new Set(more.filter(o => o.cp && (!o.id || o.hazy)).map(o => o.cp)) /* species not certain: it could be any */, out = [];
   const by = new Map(); for (const o of others) { const d = sp(o.id).dex; if (!by.has(d)) by.set(d, []); by.get(d).push(o); } // only the same species can be found by mistake
   const mk = () => ({ l: [], d: new Set(), c: new Set(), h: new Set() }), none = mk(), twins = [];
-  const clash = (g, e) => { const dx = sp(e.id).dex, c = v => v === e.cp || g.c.has(v), h = v => v === e.hp || g.h.has(v), any = d => by.get(d)?.some(o => c(o.cp) && (!o.hp || h(o.hp))); if (any(dx)) return true; for (const d of g.d) if (d !== dx && any(d)) return true; return false; };
+  const clash = (g, e) => { const dx = sp(e.id).dex, c = v => v === e.cp || g.c.has(v), h = v => v === e.hp || g.h.has(v), any = d => by.get(d)?.some(o => c(o.cp) && (!o.hp || h(o.hp))); if (blind.has(e.cp) || any(dx)) return true; for (const d of g.d) if (d !== dx && any(d)) return true; return false; };
   for (const e of list) {
     if (clash(none, e)) { twins.push(e); continue; }
     let g = out.find(g => g.l.length < max && !clash(g, e)); if (!g) out.push(g = mk()); g.l.push(e); g.d.add(sp(e.id).dex); g.c.add(e.cp); g.h.add(e.hp);
@@ -150,7 +150,7 @@ export function safeBatches(list, box, max = 30, more = storage.rest()) { // mor
 /* The same for Pokémon only seen in the list: species and CP are all there is, so nobody who stays may share a pair of them.
    others: everyone who stays, { id, cp }, null where it couldn't be read. */
 export function listBatches(list, others, max = 50) {
-  const by = new Map(), blind = new Set(), at = d => by.get(d) || by.set(d, new Set()).get(d), out = [], twins = []; for (const o of others) { const d = sp(o.id)?.dex; if (d && o.cp) at(d).add(o.cp); else if (o.cp) blind.add(o.cp); } const no = new Set();
+  const by = new Map(), blind = new Set(), at = d => by.get(d) || by.set(d, new Set()).get(d), out = [], twins = []; for (const o of others) { const d = !o.hazy && sp(o.id)?.dex; if (d && o.cp) at(d).add(o.cp); else if (o.cp) blind.add(o.cp); } const no = new Set();
   const hit = (d, c) => blind.has(c) || (by.get(d) || no).has(c), clash = (g, dx, cp) => { if (hit(dx, cp)) return true; for (const c of g.c) if (hit(dx, c)) return true; for (const d of g.d) if (hit(d, cp)) return true; return false; };
   for (const o of list) { const dx = sp(o.id).dex; if (hit(dx, o.cp)) { twins.push(o); continue; } let g = out.find(g => g.l.length < max && !clash(g, dx, o.cp)); if (!g) out.push(g = { l: [], d: new Set(), c: new Set() }); g.l.push(o); g.d.add(dx); g.c.add(o.cp); }
   return { batches: out.map(g => ({ n: g.l.length, l: g.l, s: `${[...g.d].join(',')}&${[...g.c].map(c => 'cp' + c).join(',')}` })), twins };

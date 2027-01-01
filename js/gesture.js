@@ -71,11 +71,14 @@ export function strokes(kind, count, w, h, pace = PACE.steady) {
 export const secondsFor = (kind, count, pace) => { const s = strokes(kind, count, 400, 800, pace), l = s[s.length - 1]; return Math.round(l.at + l.up); };
 /* No numbers in the phrases beyond “one”: “ten” never worked on a real iPhone, most likely because iOS writes it down as 10. */
 export const COMMANDS = [['list', 100, 'List small'], ['list', 1000, 'List large'], ['list', 2200, 'List max'], ['ivs', 1, 'Scan one'], ['ivs', 10, 'Scan small'], ['ivs', 25, 'Scan medium'], ['ivs', 50, 'Scan large'], ['ivs', 100, 'Scan giant'], ['ivs', 180, 'Scan max'], ['combo', 2, 'Combo one'], ['combo', 10, 'Combo small'], ['combo', 26, 'Combo medium'], ['combo', 50, 'Combo large'], ['moves', 1, 'Attack one'], ['moves', 10, 'Attack small'], ['moves', 25, 'Attack medium'], ['moves', 50, 'Attack large'], ['max', 1, 'Max one'], ['max', 10, 'Max small'], ['max', 25, 'Max medium'], ['max', 50, 'Max large']];
+/* The same phrase always has the same number, so importing a newer file should replace a command and not add it a second time. Files from
+   before 6.6 numbered them by date: a phrase that was imported twice from those most likely plays neither. */
+export const commandId = say => `Custom.${(7e8 + [...say].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 99999989, 7)).toFixed(6)}`;
 /* ---------- the file ---------- */
 const b64 = u => { let s = ''; for (let i = 0; i < u.length; i += 3) s += btoa(String.fromCharCode(...u.subarray(i, i + 3))); return s.replace(/(.{76})/g, '$1\n'); };
 const xml = s => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])), uuid = () => (crypto.randomUUID?.() || '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (+c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> +c / 4).toString(16))).toUpperCase();
 export function gestureFile({ w, h, pace = PACE.steady, lang = 'en_US', now = Date.now() / 1000, only = null }) {
-  const t = now - EPOCH, iso = new Date(now * 1000).toISOString().slice(0, 19) + 'Z', cmds = COMMANDS.filter(c => !only || c[0] === only).map(([kind, n, say], i) => { const id = `Custom.${(t + i).toFixed(6)}`; return `\t\t<key>${id}</key>
+  const t = now - EPOCH, iso = new Date(now * 1000).toISOString().slice(0, 19) + 'Z', cmds = COMMANDS.filter(c => !only || c[0] === only).map(([kind, n, say]) => { const id = commandId(say); return `\t\t<key>${id}</key>
 \t\t<dict>
 \t\t\t<key>CommandID</key>\n\t\t\t<string>${id}</string>
 \t\t\t<key>ConfirmationRequired</key>\n\t\t\t<false/>
