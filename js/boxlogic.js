@@ -135,6 +135,8 @@ export const teamOwn = (box, ids, fmt, maxLv) => { const m = ids.map(i => own(bo
    called 96 does it to Pokédex number 96. So tags like that need another name, and RENAME suggests one. role says what a tag stands for, under either name. */
 const ROLE = { shiny: /^(shiny|sparkling)$/i, shadow: /^(shadow|shade)$/i, costume: /^(costume|getup)$/i, background: /^(background|backdrop)$/i, xxl: /^(xxl|big)$/i, 96: /^(iv ?)?96 ?%?$/i, 98: /^(iv ?)?98 ?%?$/i, tm: /^charged? ?tm$/i };
 export const role = n => Object.keys(ROLE).find(k => ROLE[k].test(String(n).trim())) || null;
+/* The IV sum a tag stands for: 43 is a 96, 44 a 98, 45 a perfect one. 0 for every other tag. One Pokémon can only have one of them. */
+export const ivSum = n => ({ 96: 43, 98: 44 })[role(n)] || (/^(4 ?\*|100 ?%?|hundos?|perfect)$/i.test(String(n).trim()) ? 45 : 0);
 /* s: one of the game's own, Favorites and Remote Trade. Whoever is in those stays, and there's no search for them by name.
    One choice per tag, and it starts out safe: everyone wearing it stays, unless it's a pile to sort out (later, sort, transfer…) or the trainer said it may go (`go`).
    Tags whose meaning the app knows (autoTag: shiny, Shadow, costume, sizes, battles, Max) follow the keep rules by themselves and have no switch. */

@@ -1,13 +1,14 @@
 // The whole storage at a glance: the list as it was last read, what it says about the box, and what's left to do.
 // Everything here is worked out once and remembered until the list or the box changes.
 import { store } from './store.js';
-import { sp, isElite } from './db.js';
+import { sp, isElite, bare } from './db.js';
 
 import { storage, allowed, tagGuard, plainTag, role, BATTLE, renameTags } from './boxlogic.js';
 import { unpack, pack, compare, undouble } from './roster.js';
 import { plan, could } from './plan.js';
+import { apart } from './account.js';
 
-export const listNow = () => { const l = store.list; if (!l) return null; if (listNow.of !== l) { listNow.of = l; listNow.v = { ...l, items: unpack(l.m, l.t) }; if (l.total && l.m.length > l.total && !l.u) { const r = undouble(listNow.v.items, l.total, store.box); store.list = listNow.of = { ...l, u: 1, n: r.items.length, m: pack(r.items, l.t) }; listNow.v = { ...store.list, items: r.items }; store.save('list'); } /* saved by 6.7 or earlier, with rows counted twice */ } return listNow.v; };
+export const listNow = () => { const l = store.list; if (!l) return null; if (listNow.of !== l) { listNow.of = l; listNow.v = { ...l, items: unpack(l.m, l.t) }; if (l.total && l.m.length > l.total && !l.u) { const r = undouble(listNow.v.items, l.total, store.box); store.list = listNow.of = { ...l, u: 1, n: r.items.length, m: pack(r.items, l.t) }; listNow.v = { ...store.list, items: r.items }; store.save('list'); } /* saved by 6.7 or earlier, with rows counted twice */ const v = listNow.v; if (l.full) { const two = apart(v.items, l.total); if (two !== v.items) { store.list = listNow.of = { ...store.list, n: two.length, m: pack(two, l.t) }; listNow.v = { ...store.list, items: two }; store.save('list'); } } /* before 6.9.3: a 96 and a 98 with the same CP counted as one */ } return listNow.v; };
 const stamp = () => store.box.length + '|' + (store.rev || 0) + '|' + store.box.reduce((n, e) => (n * 31 + e.cp + (e.sh || 0) + (e.sy || 0) * 3) | 0, 7);
 /* Lists read before 6.7 lost some of the league marks in names without a word, so nobody is let go on the strength of one. */
 export const LIST = 2, stale = () => !!store.list && !(store.list.r >= LIST), listed = () => stale() ? 0 : store.list?.s || 0; // listed: how many can go that were only seen in the list
@@ -84,10 +85,19 @@ export function goSearch(l, P, box, c, settings = {}, parts = 1, late = 0) {
   const exact = S => S.map(x => ({ ...x, s: [`!${x.d},${[...new Set(x.who.map(e => 'cp' + e.cp))].join(',')}`, ...[...new Set(x.who.map(e => e.cp))].flatMap(cp => { const g = x.who.filter(e => e.cp === cp); return g.every(e => e.hp) ? [`!${x.d},!cp${cp},${[...new Set(g.map(e => 'hp' + e.hp))].join(',')}`] : []; })] }));
   return { all: [...lists.map(g => one(g.l, guard, null)), ...(b.S.length ? [one(exact(b.S), tagGuard(settings, set1.some(x => x.sh === 1) ? (settings.tags || []).filter(t => role(t.n) === 'shadow' && plainTag(t.n)).map(t => t.n) : []), 'own')] : []), ...(d.S.length ? [one(exact(d.S), '', 'war')] : [])], twins: [...a.twins, ...b.twins, ...d.twins], lost, tagged, tag: P.filter(o => o.tag).length };
 }
-/* One search for exactly these and nobody else: entries, and ones that are only in the list. more: anything to add, such as “&!#BIG”. twins can't be told apart from someone else by species and CP. */
-export function exactly(xs, box, c, more = '') {
+/* One search for exactly these and nobody else: entries, and ones that are only in the list. more: anything to add, such as “&!#BIG”. twins can't be told apart from someone else by species and CP.
+   rival: whether somebody else would show up in spite of more, when that's known. */
+export function exactly(xs, box, c, more = '', rival = () => true) {
   const set = new Set(xs), stay = new Map(), blind = new Set(), note = (o, hp) => { if (!o.cp) return; if (!o.id || o.hazy) { blind.add(o.cp); return; } const k = dexOf(o) + '|' + o.cp, s = stay.get(k) || stay.set(k, { hp: new Set(), any: false }).get(k); hp ? s.hp.add(hp) : s.any = true; };
-  for (const e of box) if (!set.has(e)) note(e, e.hp); for (const o of [...(c?.odd || []), ...(c?.fresh || [])]) if (!set.has(o)) note(o); const r = conditions(xs.filter(x => x.id && x.cp), stay, blind); return { s: r.S.length ? write(r.S, more) : '', n: r.S.reduce((n, x) => n + x.who.length, 0), twins: r.twins };
+  for (const e of box) if (!set.has(e) && rival(e)) note(e, e.hp); for (const o of [...(c?.odd || []), ...(c?.fresh || [])]) if (!set.has(o) && (!o.id || rival(o))) note(o); const r = conditions(xs.filter(x => x.id && x.cp), stay, blind); return { s: r.S.length ? write(r.S, more) : '', n: r.S.reduce((n, x) => n + x.who.length, 0), twins: r.twins };
+}
+/* A search for just this one, short enough to read: number, CP and, when it's known, HP. all: everyone else with the same number and CP. A word more only where somebody else would show up too.
+   tag: one it has, as the game asks for it, so that nobody without it is found. has: who has that tag, as far as the app knows. Gives { s, n: how many the game should find, like: the ones that can't be told apart }. */
+const STEP = v => v > 14 ? 4 : Math.ceil(v / 5 - .01), TELL = [[x => !!x.sy, 'shiny'], [x => !!x.lk, 'lucky'], [x => x.sh === 1, 'shadow'], [x => x.sh === 2, 'purified'], [x => !!x.co, 'costume'], [x => x.mx === 1, 'dynamax'], [x => x.mx === 2, 'gigantamax']];
+export function seek(x, all, tags = [], tag = null, has = () => true) {
+  const d = dexOf(x), T = o => sp(o.id).types, out = [tags.some(t => t.n.trim() === String(d)) ? bare(x.id).toLowerCase() : d, 'cp' + x.cp]; if (x.hp) out.push('hp' + x.hp); let l = all.filter(y => y !== x && y.id && y.cp === x.cp && dexOf(y) === d && !(x.hp && y.hp && x.hp !== y.hp) && (!tag || has(y))); const add = (w, f) => { const r = l.filter(f); if (r.length < l.length) { out.push(w); l = r; } };
+  for (const t of T(x)) add(t, y => T(y).includes(t)); for (const t of new Set(l.flatMap(T))) if (!T(x).includes(t)) add('!' + t, y => !T(y).includes(t)); for (const [f, w] of TELL) add(f(x) ? w : '!' + w, y => f(y) === f(x));
+  if (x.iv) ['attack', 'defense', 'hp'].forEach((w, k) => add(STEP(x.iv[k]) + w, y => !y.iv || STEP(y.iv[k]) === STEP(x.iv[k]))); if (tag) out.push(tag); return { s: out.join('&'), n: l.length + 1, like: l };
 }
 /* What a recording of the search's result shows, compared with who was meant to be in it. ok: entries and items that were seen and may go,
    bad: [what the recording shows, why it should stay, who it was taken for]. */

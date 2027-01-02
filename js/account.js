@@ -2,6 +2,8 @@
 // Recordings come in pieces. Each opened tag is a visit: { g, of, at, l } with the tag's name, how many the game says it has, the day and the Pokémon.
 // g is '' for the search that finds everyone without a tag, '*' for the whole list, and null when it isn't clear which tag it was.
 import { sp } from './db.js';
+import { ivSum } from './boxlogic.js';
+import { could } from './plan.js';
 import { asPart, pack, unpack } from './roster.js';
 
 /* Two tags the game has by itself. They protect whoever is in them, but nobody can rename them or search for them by name. */
@@ -49,6 +51,12 @@ export function visits(r, counts, known, at, seen = new Set()) {
 const sure = o => o.id && o.cp && !o.hazy, kin = o => o.id + '|' + o.cp, mark = o => /^[LGUM]/.exec(o.lb || '')?.[0];
 /* Could these two readings be the same Pokémon? Shiny, Shadow, Lucky and Max never change from one tag to the next, and neither do its IVs. */
 const clash = (a, b) => !!a.sy !== !!b.sy || (a.sh || 0) !== (b.sh || 0) || !!a.lk !== !!b.lk || !!a.mx !== !!b.mx || (a.iv && b.iv && a.iv.join() !== b.iv.join()) || (mark(a) && mark(b) && mark(a) !== mark(b)) || (a.co && b.co && a.co !== b.co);
+/* Two that are alike in everything, one tagged IV96 and one IV98, are two Pokémon and not one with both tags, as long as both can have that CP. Two Cherubi with CP 403 were counted as one
+   before 6.9.3, and the audit wanted a tag off each of them. */
+const sums = o => new Set(Array.from(could({ id: o.id, cp: o.cp, lk: o.lk, sh: o.sh }).i, v => (v >> 8) + (v >> 4 & 15) + (v & 15)));
+const twoOf = (o, tg, g) => { const n = ivSum(g || ''); if (!n || !sure(o)) return false; const l = tg.map(ivSum).filter(v => v && v !== n); if (!l.length) return false; const S = sums(o); return S.has(n) && l.some(v => S.has(v)); };
+/* The same for a list that was put together before that: whoever has two such tags becomes two, as long as the game says there are more. What else they're tagged with could belong to either one. */
+export function apart(items, total) { let n = items.length; if (!total || n >= total) return items; const out = []; for (const o of items) { const iv = (o.tg || []).filter(ivSum), S = iv.length > 1 && sure(o) ? sums(o) : null, can = S ? iv.filter(t => S.has(ivSum(t))) : []; if (can.length < 2 || n + can.length - 1 > total) { out.push(o); continue; } const rest = o.tg.filter(t => !can.includes(t)), tm = [...new Set([...(o.tm || []), ...rest])]; for (const t of can) { const x = { ...o, tg: [t] }; if (tm.length) x.tm = tm; else delete x.tm; out.push(x); } n += can.length - 1; } if (n === items.length) return items; out.forEach((o, i) => { o.i = i; }); return out; }
 const fill = (a, b) => { for (const k of ['co', 'bg', 'bb', 'iv', 'lv', 'lb']) if (b[k] && (!a[k] || (k === 'lb' && a.lb[0] === '?'))) a[k] = b[k]; };
 /* The same tag recorded twice: whoever either one shows, as often as the one that shows more. */
 export function both(a, b) { const have = new Map(), out = a.slice(); for (const o of a) have.set(kin(o), (have.get(kin(o)) || 0) + 1); const n = new Map(); for (const o of b) { const k = kin(o); n.set(k, (n.get(k) || 0) + 1); if (sure(o) && n.get(k) > (have.get(k) || 0)) out.push(o); } return out.sort((x, y) => (y.cp || 0) - (x.cp || 0)); }
@@ -59,15 +67,15 @@ export function unite(V, total = null) {
   const by = new Map(), dim = [], list = V.filter(v => v.g !== null).map(v => ({ g: v.g, l: v.items })); for (const [i, v] of list.entries()) for (const o of v.l) { if (!sure(o)) { dim.push({ i, o }); continue; } const k = kin(o), m = by.get(k) || by.set(k, new Map()).get(k); (m.get(i) || m.set(i, []).get(i)).push(o); }
   const out = [], slots = new Map(); for (const [k, m] of by) {
     const S = []; slots.set(k, S); for (const [i, l] of [...m].sort((a, b) => (list[b[0]].g === '*') - (list[a[0]].g === '*') || b[1].length - a[1].length || a[0] - b[0])) {
-      const g = list[i].g, used = new Set(), fits = o => S.filter(s => !used.has(s) && !clash(s.o, o) && !(g === '' ? s.tg.length : g !== '*' && s.free)), rest = new Set(l.flatMap(fits));
+      const g = list[i].g, used = new Set(), fits = o => S.filter(s => !used.has(s) && !clash(s.o, o) && !twoOf(s.o, s.tg, g) && !(g === '' ? s.tg.length : g !== '*' && s.free)), rest = new Set(l.flatMap(fits));
       for (const o of l) { const can = fits(o); let s = can.find(s => s.o.lb && s.o.lb === o.lb) || can[0]; if (!s) { s = { o: { ...o }, tg: [], tm: [], free: false, at: new Set() }; S.push(s); } used.add(s); s.at.add(i); fill(s.o, o); if (g === '') { s.free = true; s.tm = []; } else if (g !== '*') s.tg.push(g); }
       if (g && g !== '*') for (const s of rest) if (!used.has(s) && !s.free) s.tm.push(g); // it might be this one that has the tag
     } out.push(...S); }
   /* Too many: the same one was read differently in two tags. Those never stand side by side in one. */
-  let many = total ? out.length - total : 0; if (many > 0) for (const S of slots.values()) for (let a = 0; a < S.length && many > 0; a++) for (let b = S.length - 1; b > a && many > 0; b--) { const x = S[a], y = S[b]; if (y.gone || [...y.at].some(i => x.at.has(i)) || x.free !== y.free || x.o.sh !== y.o.sh) continue; x.tg.push(...y.tg); x.tm.push(...y.tm); y.at.forEach(i => x.at.add(i)); fill(x.o, y.o); if (y.o.sy) x.o.sy = 1; if (y.o.lk) x.o.lk = 1; y.gone = 1; many--; }
+  let many = total ? out.length - total : 0; if (many > 0) for (const last of [false, true]) for (const S of slots.values()) for (let a = 0; a < S.length && many > 0; a++) for (let b = S.length - 1; b > a && many > 0; b--) { const x = S[a], y = S[b]; if (y.gone || [...y.at].some(i => x.at.has(i)) || x.gone || x.free !== y.free || x.o.sh !== y.o.sh || (!last && y.tg.some(t => twoOf(x.o, x.tg, t)))) continue; x.tg.push(...y.tg); x.tm.push(...y.tm); y.at.forEach(i => x.at.add(i)); fill(x.o, y.o); if (y.o.sy) x.o.sy = 1; if (y.o.lk) x.o.lk = 1; y.gone = 1; many--; }
   const all = out.filter(s => !s.gone), lost = new Map(); /* Covered by a button in this tag, but clear in another one: if only one fits, that's who it is. */
   const odd = [], late = [], fit = g => g && g !== '*' ? [g] : []; for (const { i, o } of dim) {
-    const g = list[i].g, [hi, lo] = o.cp ? [o.cp, o.cp] : o.near || [99999, 0], c = all.filter(s => s.o.cp <= hi && s.o.cp >= lo && !s.at.has(i) && !(g === '' ? s.tg.length : g !== '*' && s.free)), kind = o.id ? c.filter(s => sp(s.o.id).dex === sp(o.id).dex) : [], one = kind.length === 1 ? kind[0] : !o.id && c.length === 1 ? c[0] : null;
+    const g = list[i].g, [hi, lo] = o.cp ? [o.cp, o.cp] : o.near || [99999, 0], c = all.filter(s => s.o.cp <= hi && s.o.cp >= lo && !s.at.has(i) && !twoOf(s.o, s.tg, g) && !(g === '' ? s.tg.length : g !== '*' && s.free)), kind = o.id ? c.filter(s => sp(s.o.id).dex === sp(o.id).dex) : [], one = kind.length === 1 ? kind[0] : !o.id && c.length === 1 ? c[0] : null;
     if (one) { one.at.add(i); one.tg.push(...fit(g)); if (g === '') one.free = true; continue; } const same = odd.find(s => !s.at.has(i) && (o.cp ? s.o.cp === o.cp && (s.o.id === o.id || !o.id || !s.o.id) : o.id && s.o.id === o.id && !s.o.cp && s.o.near && !clash(s.o, o) && hi - lo < hi * .05 && s.o.near[0] > lo && s.o.near[1] < hi)); if (same) { same.at.add(i); same.tg.push(...fit(g)); continue; }
     const n = { o: { ...o, hazy: 1 }, tg: fit(g), tm: [], free: g === '', at: new Set([i]) }; if (!c.length) odd.push(n); else { lost.set(g, (lost.get(g) || 0) + 1); if (c.length < 6) (kind.length ? kind : c).forEach(s => s.tm.push(...fit(g))); if (!kind.length) late.push(n); } }
   for (const n of late) if (total && all.length + odd.length < total) odd.push(n); // somebody nobody else accounts for, as long as the game says there are more

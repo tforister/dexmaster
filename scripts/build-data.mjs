@@ -6,7 +6,7 @@ import fs from 'node:fs'; import path from 'node:path'; import crypto from 'node
 import { loadEngine } from './engine-node.mjs';
 import { generate, scoreTeam, assignRoles, legalTeam, eligible, baseId, isMega } from '../js/team.js';
 import { buildGuide } from './build-guide.mjs';
-import { buildMax } from './build-max.mjs'; import { buildSize } from './build-size.mjs'; import { buildLooks } from './build-looks.mjs'; import { feeds } from './calendar.mjs';
+import { buildMax } from './build-max.mjs'; import { buildSize } from './build-size.mjs'; import { buildLooks, formsOf, stuckOf } from './build-looks.mjs'; import { feeds } from './calendar.mjs';
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), OUT = path.join(ROOT, 'data');
 const li = process.argv.indexOf('--local'), LOCAL = li > 0 ? process.argv[li + 1] : null, FORCE = process.argv.includes('--force');
 const ENGINE_REV = 'e5'; // bump when scoring or matrix logic changes, to force a rebuild
@@ -41,10 +41,10 @@ function idFrom(name, form) {
   const reg = f.match(/^(alola|galarian|hisuian|paldea)(?=_|$)/)?.[1], full = { alola: 'alolan', galarian: 'galarian', hisuian: 'hisuian', paldea: 'paldean' }[reg]; // a costume on a regional form is still that regional form
   return [f ? `${n}_${f}` : n, ...(reg ? [`${n}_${f.replace(reg, full)}`, `${n}_${full}`] : []), n].find(x => P.has(x));
 }
-let evo = prev?.evo || {}, pve = prev?.pve || {};
+let evo = prev?.evo || {}, pve = prev?.pve || {}, gameFile = null;
 try {
   /* Two copies of the game file. Either can fall months behind, so the fuller one wins. */
-  const raw = (await Promise.all([J('gm2:gm.json', true).catch(() => null), LOCAL ? null : J('gm:gm.json', true).catch(() => null)])).filter(r => Array.isArray(r) && r.length > 9000).sort((a, b) => b.length - a.length)[0]; if (!raw) throw new Error('no game file'); evo = {}; pve = {};
+  const raw = (await Promise.all([J('gm2:gm.json', true).catch(() => null), LOCAL ? null : J('gm:gm.json', true).catch(() => null)])).filter(r => Array.isArray(r) && r.length > 9000).sort((a, b) => b.length - a.length)[0]; if (!raw) throw new Error('no game file'); evo = {}; pve = {}; gameFile = raw;
   try { write('max.json', buildMax(raw, { idFrom, P })); } catch (e) { console.warn('Keeping the previous Max Battle data:', e.message); }
   try { write('size.json', buildSize(raw, { idFrom, P })); } catch (e) { console.warn('Keeping the previous sizes:', e.message); }
   try { write('guide.json', buildGuide(raw, { idFrom, P, notes: JSON.parse(fs.readFileSync(path.join(OUT, 'guide-notes.json'), 'utf8')) })); } catch (e) { console.warn('Keeping the previous guide:', e.message); }
@@ -65,7 +65,7 @@ try {
 } catch (e) { console.warn('Game data unavailable, keeping previous evolution costs:', e.message); }
 const keep = ['speciesId', 'dex', 'speciesName', 'baseStats', 'types', 'fastMoves', 'chargedMoves', 'extraChargedMoves', 'eliteMoves', 'legacyMoves', 'tags', 'family', 'defaultIVs', 'level25CP', 'released', 'thirdMoveCost', 'buddyDistance', 'formChange', 'originalFormId', 'nativeStatBuffs', 'aliasId', 'levelCap', 'levelFloor', 'nicknames'];
 const slim = p => Object.fromEntries(keep.filter(k => p[k] !== undefined).map(k => [k, p[k]]));
-const core = { settings: gm.settings, pokemon: gm.pokemon.map(slim), moves: gm.moves, evo, pve };
+const core = { settings: gm.settings, pokemon: gm.pokemon.map(slim), moves: gm.moves, evo, pve, stuck: gameFile ? stuckOf(gameFile) : prev?.stuck || [] };
 
 /* ---------- 2. what changed since last time ---------- */
 let changes = read('changes.json') || [];
@@ -228,7 +228,7 @@ write('ranks.json', ranks);
 index.forEach(i => i.live = live.has(i.id));
 write('season.json', { season: R.season, checked: R.checked, rotations, formats: index });
 /* Fingerprints of the storage pictures: only new or changed ones are read. Without them yesterday's do. */
-if (!LOCAL) try { const l = await buildLooks(read('core.json')); if (l) console.log('looks', JSON.stringify(l)); } catch (e) { console.warn('Keeping the previous fingerprints:', e.message); }
+if (!LOCAL) try { const l = await buildLooks(read('core.json'), null, formsOf(gameFile || [], read('core.json'))); if (l) console.log('looks', JSON.stringify(l)); } catch (e) { console.warn('Keeping the previous fingerprints:', e.message); }
 let commit = null; try { if (LOCAL) commit = null; else commit = (await (await fetch('https://api.github.com/repos/pvpoke/pvpoke/commits/master')).json())?.commit?.committer?.date; } catch { }
 write('meta.json', { built: new Date().toISOString(), pvpoke: commit, species: gm.pokemon.filter(p => p.released).length, moves: gm.moves.length, unknownCups: [...new Set(unknown)] });
 console.log('done');

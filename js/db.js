@@ -13,7 +13,7 @@ export const candyKey = id => sp(family(id))?.dex ?? 0; // regions and forms sha
 export const jarOf = id => DB.candy?.[candyKey(id)] || null;
 export const megaBase = id => id.replace(/_(mega|primal)(_[xyz])?$/, '');
 export function index(core) {
-  DB.evo = core.evo; DB.pve = core.pve;
+  DB.evo = core.evo; DB.pve = core.pve; DB.stuck = new Set(core.stuck || []);
   for (const m of core.moves) DB.mv.set(m.moveId, m);
   for (const p of core.pokemon) {
     p.types = p.types.filter(t => t && t !== 'none'); DB.sp.set(p.speciesId, p);
@@ -66,6 +66,7 @@ export const COART = 'https://raw.githubusercontent.com/PokeMiners/pogo_assets/m
 export const coUrl = (id, co, shiny) => `${COART}pm${sp(id)?.dex ?? 0}.${co.replace(/[^\w.]/g, '')}${shiny ? '.s' : ''}.icon.png`;
 /* “April 2020”, “GO Fest 2021”. */
 export function coName(co) { const t = co.split('.').filter(x => x !== 'g2' && !/^f(ALOLA|GALARIAN|HISUIAN|PALDEA|AVERAGE|SMALL|LARGE|SUPER)$/.test(x)).pop().slice(1).replace(/_NOEVOLVE$/i, '').replace(/_0\d$|_[A-E](_0\d)?$/, ''), W = { COPY: 'Clone', GOFEST: 'GO Fest', GOTOUR: 'GO Tour', WCS: 'World Championships', JAN: 'January', FEB: 'February', TSHIRT: 'T-shirt', WILDAREA: 'Wild Area', TCG: 'Trading Card Game', ANNIV: 'anniversary', '5TH': '5th', MSCARF: 'scarf', SSCARF: 'scarf', MTIARA: 'tiara', STIARA: 'tiara', OF: 'of' }; return /^\d{4}$/.test(t) ? t : t.split('_').map((w, i) => W[w.toUpperCase()] || (i && /^(HAT|BANDANA|CAP|GOGGLES|MONOCLE|HELMET|RED|BLUE|YELLOW|STAR|TRAIN|CONDUCTOR|ANNIVERSARY|YEAR)$/i.test(w) ? w.toLowerCase() : w[0].toUpperCase() + w.slice(1).toLowerCase())).join(' '); }
-export const stuck = e => /_NOEVOLVE/i.test(e?.co || '');
+/* This look can't evolve: the costume's name says so, or the game file does. */
+export const stuck = e => /_NOEVOLVE/i.test(e?.co || '') || (e?.co?.[0] === 'f' && !!DB.stuck?.has(`${sp(e.id)?.dex}|${e.co.slice(1).replace(/\.g2$/, '')}`));
 export const ART = 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/';
 export function artUrl(id, shiny) { const k = String(DB.art[plain(id)] ?? sp(id)?.dex ?? 0), s = shiny ? 'shiny/' : ''; return ART + (k[0] === 'a' ? `official-artwork/${s}${k.slice(1)}` : `home/${s}${k}`) + '.png'; }

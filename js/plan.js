@@ -2,7 +2,7 @@
 // possible. So for everyone who was never appraised this works out the best and the worst they could be for each job, and with that:
 // who still has to be appraised, who stays whatever their IVs are, and who can't beat what's already there.
 // It never guesses: a range that could go either way means an appraisal, or it stays.
-import { DB, sp, plain, name } from './db.js';
+import { DB, sp, plain, name, stuck } from './db.js';
 import { allPcts, allRanks, spreads } from './calc.js';
 import { line, mayGo } from './boxlogic.js';
 import { jobs, jobPlace, swap } from './keep.js';
@@ -79,7 +79,7 @@ export function* plan(fresh, box, ev, { maxLv = 50, ones = true, tags = [] } = {
   const out = new Map(), fam = new Map(), at = (m, k) => m.get(k) || m.set(k, []).get(k), own = new Map(); for (const o of fresh) at(fam, fk(o.id) + (o.sh === 1 ? '|s' : '')).push(o); for (const e of box) at(own, fk(e.id) + (e.sh === 1 ? '|s' : '')).push(e); const stars = new Set([...raidTop()].flatMap(([, l]) => [...l]));
   for (const [key, G] of fam) {
     const B = own.get(key) || [], work = new Map(); // job → who could do it
-    for (const o of G) { out.set(o, { v: null, jobs: [] }); for (const { id } of o.co && /_NOEVOLVE/i.test(o.co) ? line(o.id).slice(0, 1) : line(o.id)) { const sid = o.sh === 1 && DB.sp.has(id + '_shadow') ? id + '_shadow' : id; for (const s of [sid, ...(o.sh === 1 ? [] : DB.megas.get(id) || [])]) for (const j of jobs(s)) { if (j.tier < 0 || j.second || (j.cp === 500 && id !== o.id)) continue; const [hi, lo] = range(o, s, j.cp, maxLv); if (hi) at(work, j).push({ o, hi, lo }); } } }
+    for (const o of G) { out.set(o, { v: null, jobs: [] }); for (const { id } of stuck(o) ? line(o.id).slice(0, 1) : line(o.id)) { const sid = o.sh === 1 && DB.sp.has(id + '_shadow') ? id + '_shadow' : id; for (const s of [sid, ...(o.sh === 1 ? [] : DB.megas.get(id) || [])]) for (const j of jobs(s)) { if (j.tier < 0 || j.second || (j.cp === 500 && id !== o.id)) continue; const [hi, lo] = range(o, s, j.cp, maxLv); if (hi) at(work, j).push({ o, hi, lo }); } } }
     for (const [j, l] of work) { const h = ev.slots.get(j.sid + '|' + j.cp)?.[0]; let best = h ? h.u.pct : 0, who = h ? h.e : null; for (const x of l) if (!x.o.sy && x.lo > best) { best = x.lo; who = x.o; } l.sort((a, b) => !!a.o.sy - !!b.o.sy || b.hi - a.hi); let r = 0; for (const x of l) { const q = { j, hi: x.hi, lo: x.lo, best, who, need: x.hi > best + WORTH && best < (ENOUGH[j.tier] ?? 98) }; if (q.need) q.round = x.o.sy ? r : r++; out.get(x.o).jobs.push(q); } }
     /* Six of each strong raid attacker stay, the most powered-up ones first. */
     const six = new Set(); for (const id of new Set(G.flatMap(o => line(o.id).map(x => x.id)))) { const sid = key.endsWith('|s') ? id + '_shadow' : id; if (!stars.has(sid)) continue; [...G, ...B].filter(x => line(x.id).some(y => y.id === id)).sort((a, b) => b.cp - a.cp).slice(0, 6).forEach(x => six.add(x)); }
