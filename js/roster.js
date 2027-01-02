@@ -27,20 +27,47 @@ export function fromName(o) {
 const markIn = o => o.nm?.rank ? (o.nm.rank.l || '?') + (o.nm.rank.n ?? '') : null, markFor = (o, iv) => { const m = /^([LGUM?])([\d.]*)$/.exec(o.lb || ''), l = m?.[1] === '?' ? null : m?.[1]; return m ? markFromName({ id: o.id, iv }, { l, n: m[2] ? +m[2] : null, nm: bare(o.id) }) || (l ? [l] : null) : null; };
 
 /* ---------- keeping the list ---------- */
-const F = ['sy', 'lk', 'sh', 'mx', 'bb', 'bg', 'hazy', 'own', 'tag']; // one digit each. own: the trainer said it stays
+const F = ['sy', 'lk', 'sh', 'mx', 'bb', 'bg', 'hazy', 'own', 'tag', 'two']; // one digit each. own: the trainer said it stays, two: there might be a second one just like it
 export const pack = l => l.map(o => [o.id || '', o.cp || '', F.map(f => o[f] || 0).join(''), o.co || '', o.iv ? o.iv.map(v => v.toString(16)).join('') + o.lv : '', o.lb || '', o.f || ''].join('|').replace(/\|+$/, ''));
 export const unpack = l => l.map((t, i) => { const [id, cp, f = '', co, iv, lb, q] = t.split('|'), o = { i, id: id || null, cp: +cp || null }; F.forEach((k, n) => { if (+f[n]) o[k] = +f[n]; }); if (co) o.co = co; if (iv) { o.iv = [...iv.slice(0, 3)].map(c => parseInt(c, 16)); o.lv = +iv.slice(3); } if (lb) o.lb = lb; if (q) o.f = q; return o; }).filter(o => !o.id || sp(o.id));
-/* One recording becomes a part: the Pokémon and the stretches it covers, from a high CP to a low one. */
+/* One recording becomes a part: the Pokémon and the stretches it covers, from a high CP to a low one. Whenever the list can't be followed
+   a new stretch starts, and it may show some of the same Pokémon again: after a jump, or when the list is flicked back to the top at the
+   end, when rows flash by all the way up. weave counts those once. st: the stretches as they were recorded. */
 export function asPart(r) {
-  const items = r.items.map(o => { const x = fromName(o), { nm, s, lead, t, hazy, ...q } = o; if (x?.iv) { q.iv = x.iv; q.lv = x.lv; } const lb = markIn(o); if (lb) q.lb = lb; if (hazy) q.hazy = 1; return q; }), cuts = [0, ...r.gaps.map(g => g.at), items.length], spans = []; for (let i = 1; i < cuts.length; i++) { const l = items.slice(cuts[i - 1], cuts[i]).filter(o => o.cp); if (!l.length) continue; let down = 0; for (let k = 1; k < l.length; k++) if (l[k].cp > l[k - 1].cp) down++; if (down <= l.length * .02) spans.push([l[0].cp, l[l.length - 1].cp]); }
-  return { items, spans, total: r.total, sorted: spans.length === cuts.length - 1 };
+  const items = r.items.map(o => { const x = fromName(o), { nm, s, lead, t, hazy, ...q } = o; if (x?.iv) { q.iv = x.iv; q.lv = x.lv; } const lb = markIn(o); if (lb) q.lb = lb; if (hazy) q.hazy = 1; return q; }), cuts = [0, ...r.gaps.map(g => g.at), items.length], st = [];
+  for (let i = 1; i < cuts.length; i++) { const l = items.slice(cuts[i - 1], cuts[i]), c = l.filter(o => o.cp).map(o => o.cp); if (!l.length) continue; let down = 0; for (let k = 1; k < c.length; k++) if (c[k] > c[k - 1]) down++; const n = c.length, low = n > 3 && c[n - 1] < c[n - 2] * .6 && c[n - 2] > 50 ? c[n - 2] : c[n - 1]; /* a last CP that lost a digit would stretch it over everything below */ st.push({ items: l, n, span: n && down <= n * .02 ? [c[0], low] : null, inner: n > 7 && down <= n * .02 ? [c[3], c[n - 4]] : null }); }
+  return { ...weave(st, r.total), st, total: r.total };
 }
-const keyOf = o => o.id + '|' + o.cp;
-/* Several recordings of one list: what both show counts once, and real twins stay as many as the recording that shows most of them. */
-export function merge(parts) {
-  const all = new Map(); for (const p of parts) { const m = new Map(); p.items.forEach(o => { const k = keyOf(o); (m.get(k) || m.set(k, []).get(k)).push(o); }); for (const [k, l] of m) if (l.length > (all.get(k)?.length || 0)) all.set(k, l); }
-  const spans = []; for (const [a, b] of parts.flatMap(p => p.spans).sort((x, y) => y[0] - x[0])) { const s = spans[spans.length - 1]; if (s && a >= s[1]) s[1] = Math.min(s[1], b); else spans.push([a, b]); }
-  const items = [...all.values()].flat().sort((a, b) => (b.cp || 0) - (a.cp || 0)); return { items, spans, total: parts.map(p => p.total).filter(Boolean).pop() || null, sorted: parts.every(p => p.sorted) };
+const keyOf = o => o.id + '|' + o.cp, within1 = (S, cp) => S.some(([a, b]) => cp < a && cp > b);
+/* Stretches of one list, put together. The longest count first. Inside what they cover everyone has been seen, so a shorter one adds nobody there, not
+   even when a blurred CP makes someone look new. At the edges the same species and CP counts once, and real twins as often as the stretch that shows most of them.
+   When the game says there are more, someone only the shorter one could see is let in after all. */
+function weave(st, total) {
+  const S = st.slice().sort((a, b) => b.n - a.n), out = [], inner = [], have = new Map(), maybe = [], one = S.length < 2;
+  for (const s of S) {
+    const now = new Map(), c = s.items.map(o => o.cp); s.items.forEach((o, i) => {
+      if (one) { out.push(o); return; } if (!o.cp) { const up = c.slice(0, i).findLast(Boolean), dn = c.slice(i + 1).find(Boolean); if (!inner.length || ![up, dn].some(v => v && inner.some(([a, b]) => v <= a && v >= b))) out.push(o); return; }
+      const k = keyOf(o), n = (now.get(k) || 0) + 1; now.set(k, n); if (n <= (have.get(k) || 0)) return; if (within1(inner, o.cp)) { if (!o.hazy && s.n > 40) maybe.push(o); return; } out.push(o);
+    }); for (const [k, n] of now) if (n > (have.get(k) || 0)) have.set(k, n); if (s.inner) inner.push(s.inner);
+  }
+  if (total && maybe.length && maybe.length <= total - out.length) out.push(...maybe);
+  const spans = []; for (const [a, b] of st.map(s => s.span).filter(Boolean).sort((x, y) => y[0] - x[0])) { const s = spans[spans.length - 1]; if (s && a >= s[1]) s[1] = Math.min(s[1], b); else spans.push([a, b]); }
+  return { items: one ? out : out.sort((a, b) => (b.cp || 0) - (a.cp || 0)), spans, sorted: st.every(s => s.span || !s.n) };
+}
+/* Several recordings of one list. The newest one that shows everybody is enough by itself. old: what was read earlier today, already without the CPs the recordings cover. */
+export function merge(parts, old = null) {
+  const total = parts.map(p => p.total).filter(Boolean).pop() || null, all = parts.findLast(p => p.sorted && p.total && p.items.length >= p.total * .998 && p.items.length <= p.total), P = all ? [all] : parts, w = weave(P.flatMap(p => p.st || [{ items: p.items, n: p.items.filter(o => o.cp).length, span: p.spans?.[0] || null, inner: null }]), total);
+  if (old) { const have = new Map(); w.items.forEach(o => have.set(keyOf(o), (have.get(keyOf(o)) || 0) + 1)); for (const o of old.items) { const k = keyOf(o), n = have.get(k) || 0; if (n) have.set(k, n - 1); else w.items.push(o); } const s = []; for (const [a, b] of [...w.spans, ...old.spans].sort((x, y) => y[0] - x[0])) { const z = s[s.length - 1]; if (z && a >= z[1]) z[1] = Math.min(z[1], b); else s.push([a, b]); } w.spans = s; w.sorted &&= old.sorted; }
+  return { ...w, items: w.items.sort((a, b) => (b.cp || 0) - (a.cp || 0)), total: total || old?.total || null };
+}
+/* A list that was saved with more Pokémon than the game has: until 6.7 the rows that flashed by on the way back up were counted again. Rows are three
+   Pokémon that follow each other, so their doubles do too. Real look-alikes stand alone, are both in the box, or the quick searches have signs for both. Never takes out more than
+   there are too many. The one that's left remembers that there might be two (`two`). */
+export function undouble(items, total, box = []) {
+  let many = total ? items.length - total : 0; if (many <= 0 || many > total * .1) return { items, cut: 0 }; const g = new Map(); for (const o of items) if (o.id && o.cp) { const k = keyOf(o); (g.get(k) || g.set(k, []).get(k)).push(o); }
+  const mine = new Map(); for (const e of box) { const k = `${sp(e.id)?.dex}|${e.cp}`; mine.set(k, (mine.get(k) || 0) + 1); } const K = [...g].map(([k, l]) => ({ l, dbl: l.length > 1 && !l.every(o => o.f) && (mine.get(`${sp(l[0].id)?.dex}|${l[0].cp}`) || 0) < l.length })), runs = []; let run = null; for (const x of K) { if (x.dbl) run ? run.push(x) : runs.push(run = [x]); else run = null; }
+  const know = o => !!o.iv * 4 + !!o.f * 2 + !!o.co + !!o.lb + !!o.tag + !!o.sy + !!o.lk + !!o.sh - !!o.hazy * 3, gone = new Set(); for (const r of runs.sort((a, b) => b.length - a.length)) { if (r.length < 2 || !many) break; for (const { l } of r) { if (!many) break; const s = l.slice().sort((a, b) => know(a) - know(b)); gone.add(s[0]); s[1].two = 1; many--; } }
+  return { items: items.filter(o => !gone.has(o)), cut: gone.size };
 }
 
 /* ---------- comparing ---------- */

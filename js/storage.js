@@ -4,10 +4,10 @@ import { store } from './store.js';
 import { sp, isElite } from './db.js';
 
 import { storage, safeBatches, allowed, tagGuard } from './boxlogic.js';
-import { unpack, pack, compare } from './roster.js';
+import { unpack, pack, compare, undouble } from './roster.js';
 import { plan, could } from './plan.js';
 
-export const listNow = () => { const l = store.list; if (!l) return null; if (listNow.of !== l) { listNow.of = l; listNow.v = { ...l, items: unpack(l.m) }; } return listNow.v; };
+export const listNow = () => { const l = store.list; if (!l) return null; if (listNow.of !== l) { listNow.of = l; listNow.v = { ...l, items: unpack(l.m) }; if (l.total && l.m.length > l.total && !l.u) { const r = undouble(listNow.v.items, l.total, store.box); store.list = listNow.of = { ...l, u: 1, n: r.items.length, m: pack(r.items) }; listNow.v = { ...store.list, items: r.items }; store.save('list'); } /* saved by 6.7 or earlier, with rows counted twice */ } return listNow.v; };
 const stamp = () => store.box.length + '|' + (store.rev || 0) + '|' + store.box.reduce((n, e) => (n * 31 + e.cp + (e.sh || 0) + (e.sy || 0) * 3) | 0, 7);
 /* Lists read before 6.7 lost some of the league marks in names without a word, so nobody is let go on the strength of one. */
 export const LIST = 2, stale = () => !!store.list && !(store.list.r >= LIST), listed = () => stale() ? 0 : store.list?.s || 0; // listed: how many can go that were only seen in the list
@@ -63,7 +63,7 @@ const write = (S, guard) => { const ds = S.map(x => x.d), has = new Set(ds), cut
    nobody caught after that may be found. Returns { all: [{ n, s, us, items, own }…], twins: same numbers as someone who stays, tagged: protected by a tag, tag: how many may be }. */
 export function goSearch(l, P, box, c, settings = {}, parts = 1, late = 0) {
   const set = new Set(l), pick = new Set(P), ok = new Set(allowed(settings).map(t => t.toLowerCase())), stay = new Map(), blind = new Set(), note = (m, o, hp) => { if (!o.cp) return; if (!o.id || o.hazy) { blind.add(o.cp); return; } const k = dexOf(o) + '|' + o.cp, s = m.get(k) || m.set(k, { hp: new Set(), any: false }).get(k); hp ? s.hp.add(hp) : s.any = true; };
-  for (const e of box) if (!set.has(e)) note(stay, e, e.hp); for (const o of [...(c?.odd || []), ...(c?.fresh || [])]) if (!pick.has(o)) note(stay, o);
+  for (const e of box) if (!set.has(e)) note(stay, e, e.hp); for (const o of [...(c?.odd || []), ...(c?.fresh || [])]) if (!pick.has(o)) note(stay, o); for (const o of [...(c?.same || []).map(x => x[0]), ...P]) if (o.two) note(stay, o); // perhaps two of them: then the number wouldn't be right
   const why = new Map(l.map(e => [e, held(e, ok)])), tagged = l.filter(e => why.get(e) === 'tag'), own = l.filter(e => why.get(e) === 'own'), main = [...l.filter(e => !why.get(e)), ...P]; for (const e of tagged) note(stay, e, e.hp);
   const copy = () => new Map([...stay].map(([k, s]) => [k, { hp: new Set(s.hp), any: s.any }])), A = copy(), B = copy(); own.forEach(e => note(A, e, e.hp)); main.forEach(x => note(B, x, x.hp));
   const a = conditions(main, A, blind), b = conditions(own, B, blind), N = a.S.reduce((n, x) => n + x.who.length, 0), lists = []; for (const x of a.S) { const t = lists[lists.length - 1]; if (t && (lists.length >= parts || t.n + x.who.length / 2 <= N / parts)) { t.l.push(x); t.n += x.who.length; } else lists.push({ l: [x], n: x.who.length }); }
