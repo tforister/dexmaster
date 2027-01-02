@@ -1,9 +1,10 @@
 // Reads the game's storage list from a screen recording: every Pokémon's look, CP, markers and the numbers in its name.
 // Everything is measured from the green HP bar under each name, in pixels of a picture 660 wide. Nothing is uploaded.
-import { DB, sp, bare } from './db.js';
+import { DB, sp, bare, candyKey } from './db.js';
 import { engine, crop, dark, readBars } from './scan.js';
+import { line } from './boxlogic.js';
 export const LW = 660, PITCH = .36 * LW, COLS = [.1839, .5, .8161], BARS = [.193, .5, .807], HEAD = .43 * LW;
-const SIZE = .1875 * LW, UP = .1611 * LW, N = 12, ONE = N * N * 2, FINE = 64, DOTS = 40;
+const SIZE = .1875 * LW, UP = .1596 * LW, N = 12, ONE = N * N * 2, FINE = 64, DOTS = 40;
 
 /* ---------- what every Pokémon looks like ---------- */
 /* looks.bin holds a 12 by 12 grid of colors per look, then 40 telling dots per costume. scripts/build-looks.mjs makes it. */
@@ -114,8 +115,18 @@ export function under(mk) { const o = new Float32Array(N * N), q = SIZE / N; let
 
 /* ---------- one Pokémon ---------- */
 const plainText = t => t.toLowerCase().normalize('NFD').replace(/[^a-z]/g, '');
-/* How well a name that was read fits a species. People cut names short to make room for numbers. */
-const fits = (t, id) => { const a = plainText(t), b = plainText(bare(id)); if (a.length < 3) return 0; if (a === b) return 1; if (b.length > 4 && a.startsWith(b)) return .9; const n = Math.min(a.length, b.length); let k = 0; while (k < n && a[k] === b[k]) k++; return k >= 4 || k === n ? k / Math.max(a.length, Math.min(b.length, a.length)) : 0; };
+/* Who someone is when the picture (id, and all: how well each look fits) isn't beyond doubt and the name under it could be read. A name without a mark that is a species in
+   full is that species. Names with a league mark often say what it's meant to evolve into, so there the name only settles the family, and the picture who in it. A name from
+   somewhere else entirely beats a poor picture, never a clear one: people copy names, too. Gives { id, sure }, or null when the name says nothing. */
+const kin = id => `${candyKey(id)}`;
+export function named(text, { id, sy, all, marked = false }, B = book) {
+  const t = plainText(text); if (t.length < 3) return null; const full = [], part = [], own = B.info.findIndex(f => f.id === id && f.sy === sy && !f.co), s0 = Math.min(...B.info.map((f, k) => f.id === id && f.sy === sy ? all[k] : 9));
+  B.info.forEach((f, k) => { const n = plainText(bare(f.id)); if (n === t) full.push(k); else if ((t.length > 4 && n.startsWith(t)) || (n.length > 4 && t.startsWith(n))) part.push(k); }); const hit = full.length ? full : part; if (!hit.length) return null;
+  const best = l => { const fit = l.filter(k => B.info[k].sy === sy && !/^(MEGA|PRIMAL|SUPER_MEGA)/.test(B.info[k].f)).sort((a, b) => all[a] - all[b])[0]; return fit === undefined ? null : B.info[fit].id; }, fam = new Set(hit.map(k => kin(B.info[k].id))), same = fam.has(kin(id));
+  if (same && full.some(k => B.info[k].id === id)) return { id, sure: true }; if (!same && s0 < .45) return { id, sure: false };
+  if (full.length && !marked) { const x = best(full); return x && { id: x, sure: true }; } if (fam.size > 1) return same ? null : { id, sure: false };
+  if (same && s0 < .45 && own >= 0) return { id, sure: true }; const aim = new Set(hit.map(k => B.info[k].id)), x = best(B.info.map((f, k) => k).filter(k => fam.has(kin(B.info[k].id)) && line(B.info[k].id).some(y => aim.has(y.id)))); return x && { id: x, sure: true }; // nobody is called after what it evolved from
+}
 /* While two are fused, the second one stays in the list, at the very end, drawn at a little over half strength. vivid gives it its colors back, or null when its CP isn't
    faded: then something simply covers it. */
 function vivid(im, c, bar) { const { data, width: W } = im, x0 = Math.round(LW * (COLS[c] - .09)), x1 = Math.round(LW * (COLS[c] + .11)), y0 = Math.round(bar - LW * .29), y1 = Math.round(bar - LW * .245), l = []; if (y0 < 0) return null; for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const q = (y * W + x) * 4; l.push(lum(data[q], data[q + 1], data[q + 2])); } l.sort((a, b) => a - b); const ink = l[Math.floor(l.length * .02)]; if (ink < 122 || ink > 190 || l[l.length >> 1] - ink < 50) return null; const o = new Uint8ClampedArray(data); for (let i = 0; i < o.length; i++) if (i % 4 < 3) { const bg = i % 4 === 1 ? 254 : 241; o[i] = bg + (data[i] - bg) / .57; } return { data: o, width: W, height: im.height }; }
@@ -126,7 +137,8 @@ async function settle(row, c, B) {
   const { m, mk, v } = top, yes = k => mk[k] > .45; let id = m.id; Object.assign(o, { s: m.s, lead: top.lead, sy: top.sy });
   const nm = vs.slice(0, 2).map(w => numbers(w.strip, c, w.base)).filter(Boolean), got = f => nm.map(f).find(x => x !== null && x !== undefined && x !== false), pcts = nm.map(x => x.pct).filter(x => x !== null); // where something covers part of a name, the longer number is the whole one
   o.nm = { pct: pcts.length ? Math.max(...pcts) : null, iv: got(x => x.iv?.every(Boolean) && x.iv) || null, rank: got(x => x.rank?.n != null && x.rank) || got(x => x.rank) || null }; if (!o.nm.iv && !o.nm.rank && o.nm.pct === null) delete o.nm; if (nm.length && nm.every(x => x.tag)) o.tag = 1;
-  if (m.s > .58 || top.lead < .06) { const w = nm[0]?.word, s = vs[0].strip; if (w && w[2] - w[0] > 20) { const cv = document.createElement('canvas'); cv.width = s.width; cv.height = s.height; cv.getContext('2d').putImageData(s, 0, 0); const t = await (await engine()).word(crop(cv, w[0] - 4, w[1], w[2] - w[0] + 8, w[3] - w[1], dark, 84)); cv.width = cv.height = 0; const l = top.l.filter(x => x.sy === top.sy || top.l[0].s > .75).map(x => [fits(t, x.id), x]).sort((a, b) => b[0] - a[0] || a[1].s - b[1].s); o.t = t.trim(); let sure = l[0]?.[0] > .7; if (sure) id = l[0][1].id; else { /* the name is clear but the picture guessed elsewhere: take that species' best look, if it fits about as well */ let z = null; B.info.forEach((f, k) => { if (f.sy === top.sy && fits(t, f.id) > .88 && (!z || top.all[k] < z[0])) z = [top.all[k], f.id]; }); if (z && z[0] < Math.max(.75, m.s + .2)) { id = z[1]; sure = true; } } o.hazy = !sure; } else o.hazy = true; }
+  /* Small, pale Pokémon look like almost nothing to the picture: three Klefki passed for a Pheromosa with room to spare. So the name is read too unless the picture is beyond doubt. */
+  if (m.s > .45 || top.lead < .12) { const poor = m.s > .58 || top.lead < .06; let r = null; for (let i = 0; i < Math.min(2, vs.length) && !r; i++) { const w = numbers(vs[i].strip, c, vs[i].base)?.word, s = vs[i].strip; if (!w || w[2] - w[0] <= 20) continue; const cv = document.createElement('canvas'); cv.width = s.width; cv.height = s.height; cv.getContext('2d').putImageData(s, 0, 0); o.t = (await (await engine()).word(crop(cv, w[0] - 4, w[1], w[2] - w[0] + 8, w[3] - w[1], dark, 84))).trim(); cv.width = cv.height = 0; r = named(o.t, { id, sy: top.sy, all: top.all, marked: !!o.nm?.rank }, B); } if (r) id = r.id; if (r ? !r.sure : poor) o.hazy = true; }
   o.id = id; if (/^(MEGA|PRIMAL|SUPER_MEGA)/.test(m.f) && id === m.id) { o.cp = null; o.hazy = true; } /* it's Mega Evolved right now, so that isn't its own CP */ if (yes('lucky')) o.lk = 1; o.sh = yes('shadow') ? 1 : yes('pure') ? 2 : 0; if (yes('giga') || yes('dyna')) o.mx = mk.giga > mk.dyna ? 2 : 1; if (mk.best > .4) o.bb = 1; if (yes('globe') || yes('spark')) o.bg = mk.globe > mk.spark ? 2 : 1;
   if (id) { const co = [vs[0], vs[1]].filter(Boolean).map(w => costume(w.im, c, w.bar, sp(id).dex, top.sy, id, B, top.all)).filter(x => x && x.gain > 8 && x.v < 32).sort((a, b) => a.w - b.w)[0]; if (co) o.co = co.co; }
   return o;

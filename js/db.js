@@ -22,6 +22,9 @@ export function index(core) {
     if (p.mega) { const b = megaBase(p.speciesId); (DB.megas.get(b) || DB.megas.set(b, []).get(b)).push(p.speciesId); }
     else if (!p.shadow && !p.dup) (DB.byDex.get(p.dex) || DB.byDex.set(p.dex, []).get(p.dex)).push(p.speciesId);
   }
+  /* PvPoke's families have a few slips: Gastrodon has no parent, Carkol's is a Boltund, and Sinistcha evolves into Poltchageist. Where the game file knows better, it counts. */
+  const from = new Map(); for (const [a, l] of Object.entries(DB.evo || {})) for (const b of Object.keys(l)) (from.get(b) || from.set(b, []).get(b)).push(a);
+  for (const [id, p] of DB.sp) { if (p.shadow || p.mega) continue; const l = from.get(id), f = p.family || {}, back = q => !!DB.evo[q]?.[id], q = l ? (l.includes(f.parent) ? f.parent : l[0]) : DB.evo[id]?.[f.parent] ? undefined : f.parent, e = f.evolutions?.filter(x => !back(x)); if (q !== f.parent || e?.length !== f.evolutions?.length) p.family = { ...f, parent: q, evolutions: e }; }
   DB.search = core.pokemon.filter(p => !p.dup && !p.shadow).map(p => ({ id: p.speciesId, n: p.speciesName.toLowerCase(), d: p.dex, mega: p.mega, rel: p.released }));
 }
 /* The Pokémon a family starts with, such as Charmander for Charizard. */
