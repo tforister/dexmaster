@@ -5,7 +5,7 @@ import { store } from '../store.js';
 import { tidy, MEM_MAX } from '../ask.js';
 import { touch } from './box.js';
 import { readTagList } from '../scan.js';
-const SUGGEST = ['Battle', 'Raid', 'Shiny', 'Shadow', '4*', 'Lucky', 'Costume', 'Background', 'Best buddy', 'Mega', 'xxl', '96', '98', 'Trade', 'Sort later'];
+const SUGGEST = ['Battle', 'Raids', 'Sparkling', 'Shade', 'Getup', 'Backdrop', 'Best buddy', 'Mega', 'BIG', 'IV96', 'IV98', 'Trade', 'Sort later']; // none of them is a word the game's search uses: see RENAME in js/boxlogic.js
 /* Most tags mean “I care about this one”. Labels for sorting and battling don't: the app judges those itself. */
 export const keepTag = n => !/^(battle|pvp|gbl|great|ultra|master)$|sort|later|trade|distance|transfer|clear|delete|trash|dupe/i.test(n.trim());
 const addTag = (n, c) => { n = n.replace(/[<>\[\]]/g, '').trim().slice(0, 24); if (!n || /^remote trade$/i.test(n) || store.settings.tags.some(t => t.n.toLowerCase() === n.toLowerCase())) return false; store.settings.tags.push({ n, ...(c ? { c } : {}), keep: keepTag(n) ? 1 : 0 }); return true; };

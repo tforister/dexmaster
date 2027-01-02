@@ -74,8 +74,9 @@ export const IDEAS = box => [box.length ? 'What should I power up first?' : 'How
 
 /* Best use of Stardust over the next five rotations: how strong it gets, how often it's usable, how cheap it is. */
 export async function buildPlan(box, settings, n = 25) {
+  const play = new Set(settings.play?.length ? settings.play : [1500]); // the leagues the trainer really plays come first
   const { cur, next } = rotationsNow(), w = new Map(), got = new Map(); [cur, ...next].filter(Boolean).slice(0, 5).forEach((r, i) => r.formats.forEach(f => { if (DB.formats.has(f)) w.set(f, (w.get(f) || 0) + 1 / (i + 1)); }));
-  for (const [f, k] of w) { const F = await format(f).catch(() => null); if (!F) continue; for (const r of F.rank.slice(0, 70)) { const o = own(box, r.id, F.info, settings.maxLv); if (o.st !== 'build' || o.busy || o.rk.pct < 94) continue; /* never power up one that's finished for a smaller league */ const key = o.e.u + r.id + F.info.cp, g = got.get(key) || got.set(key, { o, r, fs: [], v: 0 }).get(key); g.fs.push(F.info.name); g.v += k * (r.v - 72) * (1 + (71 - r.r) / 90); } }
+  for (const [f, k] of w) { const F = await format(f).catch(() => null); if (!F) continue; for (const r of F.rank.slice(0, 70)) { const o = own(box, r.id, F.info, settings.maxLv); if (o.st !== 'build' || o.busy || o.rk.pct < 94) continue; /* never power up one that's finished for a smaller league */ const key = o.e.u + r.id + F.info.cp, g = got.get(key) || got.set(key, { o, r, fs: [], v: 0 }).get(key); g.fs.push(F.info.name); g.v += k * (r.v - 72) * (1 + (71 - r.r) / 90) * (play.has(F.info.cp) ? 1 : .35); } }
   /* Candy you don't have is as real a cost as dust. When the count is known, falling short moves it down the list, and so does spending Rare Candy. */
   const rare = rareOf(settings); return [...got.values()].map(g => { const v = cover(g.o.e.id, g.o.cost, rare), gap = v ? v.shortC / 60 + v.shortX / 40 + v.useC / 400 + v.useX / 200 : 0; return { ...g, jar: jarOf(g.o.e.id), cov: v, s: g.v / (1 + (g.o.cost.dust + g.o.cost.xl * 900) / 90000) / (1 + gap) }; }).sort((a, b) => b.s - a.s).slice(0, n);
 }

@@ -6,7 +6,7 @@ import fs from 'node:fs'; import path from 'node:path'; import crypto from 'node
 import { loadEngine } from './engine-node.mjs';
 import { generate, scoreTeam, assignRoles, legalTeam, eligible, baseId, isMega } from '../js/team.js';
 import { buildGuide } from './build-guide.mjs';
-import { buildMax } from './build-max.mjs'; import { buildLooks } from './build-looks.mjs'; import { feeds } from './calendar.mjs';
+import { buildMax } from './build-max.mjs'; import { buildSize } from './build-size.mjs'; import { buildLooks } from './build-looks.mjs'; import { feeds } from './calendar.mjs';
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), OUT = path.join(ROOT, 'data');
 const li = process.argv.indexOf('--local'), LOCAL = li > 0 ? process.argv[li + 1] : null, FORCE = process.argv.includes('--force');
 const ENGINE_REV = 'e5'; // bump when scoring or matrix logic changes, to force a rebuild
@@ -46,6 +46,7 @@ try {
   /* Two copies of the game file. Either can fall months behind, so the fuller one wins. */
   const raw = (await Promise.all([J('gm2:gm.json', true).catch(() => null), LOCAL ? null : J('gm:gm.json', true).catch(() => null)])).filter(r => Array.isArray(r) && r.length > 9000).sort((a, b) => b.length - a.length)[0]; if (!raw) throw new Error('no game file'); evo = {}; pve = {};
   try { write('max.json', buildMax(raw, { idFrom, P })); } catch (e) { console.warn('Keeping the previous Max Battle data:', e.message); }
+  try { write('size.json', buildSize(raw, { idFrom, P })); } catch (e) { console.warn('Keeping the previous sizes:', e.message); }
   try { write('guide.json', buildGuide(raw, { idFrom, P, notes: JSON.parse(fs.readFileSync(path.join(OUT, 'guide-notes.json'), 'utf8')) })); } catch (e) { console.warn('Keeping the previous guide:', e.message); }
   const T = { ITEM_TROY_DISK_MOSSY: 'Mossy Lure', ITEM_TROY_DISK_GLACIAL: 'Glacial Lure', ITEM_TROY_DISK_MAGNETIC: 'Magnetic Lure', ITEM_TROY_DISK_RAINY: 'Rainy Lure', ITEM_TROY_DISK_SPARKLY: 'Golden Lure' };
   const nice = s => s.replace(/^ITEM_/, '').replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, c => c.toUpperCase());

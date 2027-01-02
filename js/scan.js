@@ -3,7 +3,7 @@
 // from pixels; CP, HP, name, moves and catch date are read as text; Shadow comes from the magenta "Shadow Bonus" tags,
 // the Purify button or Frustration. Each read is then checked against the game's own CP formula and move lists.
 import { DB, sp, bare, family, candyKey } from './db.js';
-import { solve, cpFits, kgLike } from './boxlogic.js';
+import { solve, cpFits, kgLike, role } from './boxlogic.js';
 import { RESTS } from './gesture.js';
 import { cpmAt } from './calc.js';
 import { newBand, findBand, unband, cpShapes, cpRead, cpPick, cpScore, newLook, look, join as pool, seen } from './cp.js';
@@ -309,7 +309,7 @@ export async function readTagList(file) {
   } finally { URL.revokeObjectURL(url); }
 }
 /* What a tag says about the Pokémon wearing it. */
-const fromTags = o => { for (const t of o.tg || []) { const k = t.toLowerCase(); if (k === 'shiny') o.sy = 1; if (k === 'lucky') o.lk = 1; if (/^best ?budd(y|ies)$/.test(k)) o.bb = 1; if (k === 'shadow' && o.sh === undefined) o.sh = 1; if (k === 'purified' && o.sh === undefined) o.sh = 2; } return o; };
+const fromTags = o => { for (const t of o.tg || []) { const k = role(t) || t.toLowerCase(); if (k === 'shiny') o.sy = 1; if (k === 'lucky') o.lk = 1; if (/^best ?budd(y|ies)$/.test(k)) o.bb = 1; if (k === 'shadow' && o.sh === undefined) o.sh = 1; if (k === 'purified' && o.sh === undefined) o.sh = 2; } return o; };
 /* ---------- moves ---------- */
 const TINT = { bug: [146, 188, 44], dark: [89, 87, 97], dragon: [12, 105, 200], electric: [242, 217, 78], fairy: [238, 144, 230], fighting: [211, 66, 95], fire: [251, 165, 76], flying: [161, 187, 236], ghost: [95, 109, 188], grass: [95, 189, 88], ground: [218, 124, 77], ice: [117, 208, 193], normal: [160, 162, 159], poison: [183, 99, 207], psychic: [250, 133, 129], rock: [201, 187, 138], steel: [86, 149, 163], water: [83, 157, 223] };
 const flat = t => t.toLowerCase().replace(/\(.*?\)/g, '').replace(/0/g, 'o').replace(/[^a-z]/g, '');

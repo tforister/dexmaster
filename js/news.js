@@ -1,6 +1,12 @@
 // What's new, shown once after an update. Newest first. go: the screen that has it.
-export const VERSION = '6.7';
+export const VERSION = '6.8';
 export const NEWS = [
+  { v: '6.8', items: [
+    ['A new recording is the truth', 'Record your whole list after a transfer and tap “Make my box match”. Everyone who’s gone leaves the app in one go, and it shows you if someone went that it wanted to keep.', '#add-list', 'Add, Whole list'],
+    ['Tags that got in the way', 'A tag called Shiny or 96 takes over that word in the game’s search. The app finds tags like that and uses their new names.', '#box-clean', 'Box, Clean up'],
+    ['Your own rules', 'One 96, 98, XXL and costume per family, the largest. Shadows stay when they’re useful. Of each Legendary your top six stay, and two to trade. For Master League you decide every time.', '#box-clean', 'Box, Clean up'],
+    ['Great League first', 'What to power up now starts with the leagues you play. Change them under Tools, Settings.', '#more', 'Tools']
+  ] },
   { v: '6.7', items: [
     ['Record your list once more', 'The app missed some of the league marks in your names, so a few battle Pokémon got into the transfer search. It reads them all now, but it needs one new recording of your whole list.', '#add-list', 'Add, Whole list'],
     ['Battle Pokémon stay', 'Anyone with a league mark or a battle tag stays until a copy that’s at least as good is powered up for the same league. Only then does it show up, unticked, for you to decide.', '#box-clean', 'Box, Clean up'],

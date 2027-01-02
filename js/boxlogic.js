@@ -130,6 +130,17 @@ export function own(box, sid, fmt, maxLv = 50) {
 }
 export const teamOwn = (box, ids, fmt, maxLv) => { const m = ids.map(i => own(box, i, fmt, maxLv)); return { m, missing: m.filter(x => x.st === 'none').length, ready: m.filter(x => x.st === 'ready').length, dust: m.reduce((s, x) => s + (x.st === 'build' ? x.cost.dust : 0), 0) }; };
 
+/* ---------- what a tag says ---------- */
+/* A tag with the same name as a word of the game's search takes that word over: with a tag called “xxl”, xxl and !xxl ask for the tag, not the size, and a tag
+   called 96 does it to Pokédex number 96. So tags like that need another name, and RENAME suggests one. role says what a tag stands for, under either name. */
+const ROLE = { shiny: /^(shiny|sparkling)$/i, shadow: /^(shadow|shade)$/i, costume: /^(costume|getup)$/i, background: /^(background|backdrop)$/i, xxl: /^(xxl|big)$/i, 96: /^(iv ?)?96 ?%?$/i, 98: /^(iv ?)?98 ?%?$/i, tm: /^charged? ?tm$/i };
+export const role = n => Object.keys(ROLE).find(k => ROLE[k].test(String(n).trim())) || null;
+export const RENAME = { shiny: 'Sparkling', shadow: 'Shade', costume: 'Getup', background: 'Backdrop', xxl: 'BIG', 96: 'IV96', 98: 'IV98' };
+const WORDS = new Set('shiny,shadow,purified,lucky,legendary,mythical,ultrabeasts,costume,background,specialbackground,locationbackground,favorite,xxl,xl,xs,xxs,dynamax,gigantamax,hatched,traded,evolve,evolvenew,tradeevolve,megaevolve,mega0,mega1,mega2,mega3,defender,raid,remoteraid,megaraid,exraid,rocket,gbl,research,party,candyxl,item,fusion,eggsonly,male,female,genderunknown,buddy,count,normal,fire,water,grass,electric,ice,fighting,poison,ground,flying,psychic,bug,rock,ghost,dragon,dark,steel,fairy,kanto,johto,hoenn,sinnoh,unova,kalos,alola,galar,hisui,paldea'.split(','));
+export const clashes = tags => (tags || []).filter(t => WORDS.has(t.n.trim().toLowerCase()) || (/^\d{1,4}$/.test(t.n.trim()) && DB.byDex.has(+t.n)));
+/* The same tags under a new name, in the settings and on every Pokémon. map: { old: new }. */
+export function renameTags(map, tags, box) { const to = new Map(Object.entries(map).map(([a, b]) => [a.toLowerCase(), b])); for (const t of tags) t.n = to.get(t.n.toLowerCase()) || t.n; for (const e of box) if (e.tg?.some(t => to.has(t.toLowerCase()))) e.tg = [...new Set(e.tg.map(t => to.get(t.toLowerCase()) || t))]; return tags.filter((t, i) => tags.findIndex(x => x.n.toLowerCase() === t.n.toLowerCase()) === i); }
+
 /* ---------- in-game search strings ---------- */
 /* The trainer tags everyone who stays, so a transfer search only ever shows Pokémon without a tag, or with one that says “sort this out later”.
    That way tags the app has never heard of protect too. settings.goTags: the tags that may go, once the trainer has chosen. */
