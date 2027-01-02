@@ -2,8 +2,8 @@
 import { DB, sp, full, name, mvName } from '../db.js';
 import { $, $$, esc, nm, sheet, toast, copy, n0, confirmSheet, orbOf } from '../ui.js';
 import { store, today } from '../store.js';
-import { specId, allowed, clashes, role, RENAME, renameTags } from '../boxlogic.js';
-import { listNow, compareNow, planSoon, spares, letGo, goSearch, checkFound, stale, legends, END } from '../storage.js';
+import { specId, allowed, clashes, role, RENAME } from '../boxlogic.js';
+import { listNow, compareNow, planSoon, spares, letGo, goSearch, checkFound, stale, legends, rename, END } from '../storage.js';
 import { because } from '../plan.js';
 import { judge, keyFor } from '../ask.js';
 import { evalBox, evalSoon, proofHTML, spareLook, redraw, touch } from './box.js';
@@ -39,7 +39,7 @@ export function clean() {
   const names = bad => {
     const el = $('#tn', s.el); if (!bad.length) { el.innerHTML = ''; return; } const to = t => RENAME[role(t.n)] || t.n + ' tag';
     el.innerHTML = `<div class="panel"><h3>Rename ${n0(bad.length)} ${bad.length > 1 ? 'tags' : 'tag'} first</h3><p style="margin-bottom:12px">${bad.length > 1 ? 'They have' : 'It has'} the same name as a word the game’s search uses. Then the game looks for the tag instead: with a tag called Shiny, a search can’t leave out the shinies without it. Every Pokémon keeps its tag when you rename it in the game.</p>${bad.map((t, i) => `<label class="f">${esc(t.n)} becomes<input type="text" data-nn="${i}" value="${esc(to(t))}" autocomplete="off" autocapitalize="off" maxlength="24"></label>`).join('')}<button class="btn pri block" id="rn">They’re called that in the game now</button></div>`;
-    $('#rn', el).onclick = () => { const map = {}; $$('[data-nn]', el).forEach(i => { map[bad[+i.dataset.nn].n] = i.value.trim() || to(bad[+i.dataset.nn]); }); if (clashes(Object.values(map).map(n => ({ n }))).length) return toast('One of those is still a word the game uses'); store.settings.tags = renameTags(map, store.settings.tags, store.box); if (map[store.settings.newTag]) store.settings.newTag = map[store.settings.newTag]; store.save('settings'); touch(); toast('Renamed in the app too'); upd(); list(); };
+    $('#rn', el).onclick = () => { const map = {}; $$('[data-nn]', el).forEach(i => { map[bad[+i.dataset.nn].n] = i.value.trim() || to(bad[+i.dataset.nn]); }); if (clashes(Object.values(map).map(n => ({ n }))).length) return toast('One of those is still a word the game uses'); rename(map); touch(); toast('Renamed in the app too'); upd(); list(); };
   };
   /* ---------- the check ---------- */
   const check = async files => {

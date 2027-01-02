@@ -1,6 +1,12 @@
 // What's new, shown once after an update. Newest first. go: the screen that has it.
-export const VERSION = '6.8';
+export const VERSION = '6.9';
 export const NEWS = [
+  { v: '6.9', items: [
+    ['Match your account, tag by tag', 'Record each tag once, then the ones without a tag. The app checks every number against your Tags tab, and afterward it knows everyone you own and who has which tag.', '#add-list', 'Add, Whole list'],
+    ['Tag audit', 'Searches that find everyone whose tag doesn’t fit, then Pokémon by Pokémon what the app would add or take off, and why.', '#box-audit', 'Box, Tag audit'],
+    ['Sort later', 'Who in there beats what you already have, with both percentages side by side. Who can go, and who still needs an appraisal.', '#box-sort', 'Box, Sort later'],
+    ['Once a month', 'Home reminds you to check all your tags again, for strays that got one by accident.', '#home', 'Home']
+  ] },
   { v: '6.8', items: [
     ['A new recording is the truth', 'Record your whole list after a transfer and tap “Make my box match”. Everyone who’s gone leaves the app in one go, and it shows you if someone went that it wanted to keep.', '#add-list', 'Add, Whole list'],
     ['Tags that got in the way', 'A tag called Shiny or 96 takes over that word in the game’s search. The app finds tags like that and uses their new names.', '#box-clean', 'Box, Clean up'],

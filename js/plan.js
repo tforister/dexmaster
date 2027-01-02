@@ -4,7 +4,7 @@
 // It never guesses: a range that could go either way means an appraisal, or it stays.
 import { DB, sp, plain, name } from './db.js';
 import { allPcts, allRanks, spreads } from './calc.js';
-import { line } from './boxlogic.js';
+import { line, mayGo } from './boxlogic.js';
 import { jobs, jobPlace, swap } from './keep.js';
 import { raidTop } from './raid.js';
 
@@ -74,7 +74,8 @@ export const treasure = o => o.sy ? 'shiny' : o.co ? 'in costume' : o.bg ? 'with
    Gives a Map from each of them to { v, why, q, round, jobs, opt }: v is need, stay, spare or trade. q is the job behind it, with the best
    it could be (hi), the worst (lo) and what's there already (best, who). Shinies are a collection of their own: they always stay, and
    opt marks the ones whose IVs could matter. */
-export function* plan(fresh, box, ev, { maxLv = 50, ones = true } = {}) {
+export function* plan(fresh, box, ev, { maxLv = 50, ones = true, tags = [] } = {}) {
+  const loose = new Set(tags.filter(mayGo).map(t => t.n.toLowerCase())), worn = o => [...(o.tg || []), ...(o.tm || [])].find(t => !loose.has(t.toLowerCase())); // a tag that stays, or that might be its look-alike's
   const out = new Map(), fam = new Map(), at = (m, k) => m.get(k) || m.set(k, []).get(k), own = new Map(); for (const o of fresh) at(fam, fk(o.id) + (o.sh === 1 ? '|s' : '')).push(o); for (const e of box) at(own, fk(e.id) + (e.sh === 1 ? '|s' : '')).push(e); const stars = new Set([...raidTop()].flatMap(([, l]) => [...l]));
   for (const [key, G] of fam) {
     const B = own.get(key) || [], work = new Map(); // job → who could do it
@@ -85,7 +86,7 @@ export function* plan(fresh, box, ev, { maxLv = 50, ones = true } = {}) {
     const one = new Map(); for (const e of B) if (ev.res.get(e.u)?.v !== 'move') one.set(e.id, e); // somebody of each species stays
     for (const o of [...G].sort((a, b) => b.cp - a.cp)) {
       const p = out.get(o), need = p.jobs.filter(q => q.need && q.j.tier > 0).sort((a, b) => a.round - b.round || b.j.v - a.j.v)[0], holds = p.jobs.filter(q => q.who === o).sort((a, b) => b.j.v - a.j.v)[0], t = treasure(o); p.t = t;
-      if (o.sy) Object.assign(p, { v: 'stay', why: t, q: need, opt: !!need }); else if (need) Object.assign(p, { v: 'need', q: need, round: need.round }); else if (holds && holds.j.tier > 0) Object.assign(p, { v: 'stay', q: holds, why: 'job' }); else if (o.own) Object.assign(p, { v: 'stay', why: 'yours' }); else if (o.lb) Object.assign(p, { v: 'stay', why: 'mark' }); else if (t) Object.assign(p, { v: 'stay', why: t }); else if (six.has(o)) Object.assign(p, { v: 'stay', why: 'raids' }); else if (holds || p.jobs.some(q => q.need)) Object.assign(p, { v: 'stay', q: holds || p.jobs.find(q => q.need), why: 'cup' }); else if (!one.has(o.id)) Object.assign(p, { v: 'stay', why: 'only' }); else if (ones && high(o)) Object.assign(p, { v: 'stay', why: 'high' }); else if (!rare(o.id)) p.v = 'spare'; else if (swap(o)) p.v = 'trade'; else Object.assign(p, { v: 'stay', why: 'rare' });
+      if (o.sy) Object.assign(p, { v: 'stay', why: t, q: need, opt: !!need }); else if (need) Object.assign(p, { v: 'need', q: need, round: need.round }); else if (holds && holds.j.tier > 0) Object.assign(p, { v: 'stay', q: holds, why: 'job' }); else if (o.own) Object.assign(p, { v: 'stay', why: 'yours' }); else if (o.lb) Object.assign(p, { v: 'stay', why: 'mark' }); else if (t) Object.assign(p, { v: 'stay', why: t }); else if (worn(o)) Object.assign(p, { v: 'stay', why: 'tag', tag: worn(o) }); else if (six.has(o)) Object.assign(p, { v: 'stay', why: 'raids' }); else if (holds || p.jobs.some(q => q.need)) Object.assign(p, { v: 'stay', q: holds || p.jobs.find(q => q.need), why: 'cup' }); else if (!one.has(o.id)) Object.assign(p, { v: 'stay', why: 'only' }); else if (ones && high(o)) Object.assign(p, { v: 'stay', why: 'high' }); else if (!rare(o.id)) p.v = 'spare'; else if (swap(o)) p.v = 'trade'; else Object.assign(p, { v: 'stay', why: 'rare' });
       if (p.v !== 'spare' && p.v !== 'trade' && !t) one.set(o.id, o);
     }
     yield;

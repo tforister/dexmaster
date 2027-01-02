@@ -1,11 +1,13 @@
 // What to do with the Pokémon of the last recording: let go, trade, your call, or keep and tag. Made for new catches, where
 // “no tag” means “new”, and it works for any scan.
-import { $, $$, esc, n0, copy, toast, confirmSheet, orbOf, nm } from '../ui.js';
+import { $, $$, esc, n0, copy, toast, confirmSheet, sheet, orbOf, nm } from '../ui.js';
 import { store } from '../store.js';
 import { name } from '../db.js';
-import { specId, safeBatches } from '../boxlogic.js';
+import { specId, safeBatches, mayGo } from '../boxlogic.js';
 import { guardStr } from '../guide.js';
-import { letGo } from '../storage.js';
+import { letGo, listNow, compareNow, setTag, exactly } from '../storage.js';
+import { upgrades, pile, askFor, kindOf } from '../audit.js';
+import { pc } from '../assess.js';
 import { shinyOf } from '../keep.js';
 import { isMax } from '../max.js';
 import { evalSoon, openEntry, touch } from './box.js';
@@ -35,4 +37,23 @@ export async function sorted(el, us, again) {
   const on = (q, f) => { const b = $(q, el); if (b) b.onclick = f; }; on('#gg', () => { const go = g.go.filter(e => !B.twins.includes(e)); confirmSheet(`Take ${n0(go.length)} out of the app?`, 'Do this after you’ve transferred them in the game.', 'They’re gone', () => { letGo(go.map(e => e.u)); toast(`${n0(go.length)} taken out`); again(); }); });
   const nt = $('#nt', el); if (nt) nt.onchange = () => { store.settings.newTag = nt.value; store.save('settings'); };
   on('#tg', () => { const t = nt.value; if (!T.some(x => x.n.toLowerCase() === t.toLowerCase())) { T.push({ n: t, keep: keepTag(t) ? 1 : 0 }); store.save('settings'); } const s = new Set([...g.trade, ...g.call, ...g.stay].map(e => e.u)); for (const e of store.box) if (s.has(e.u)) e.tg = [...new Set([...(e.tg || []), t])]; touch(); toast(`${n0(s.size)} marked ${t}`); again(); });
+}
+
+/* ---------- the sorting tag ---------- */
+/* Everyone tagged “Sort later”: who beats what's already there, who's spare, and who still needs an appraisal. This is the one tag to look after from day to day. */
+export async function sortPile() {
+  const s = sheet('Sort later', '<div id="sp"><p class="note" role="status">Comparing them with everyone you have…</p></div>'), T = store.settings.tags, tag = T.find(mayGo)?.n || 'Sort later';
+  const draw = async () => {
+    const ev = await evalSoon(), el = $('#sp', s.el); if (!el?.isConnected) return; const P = pile(store.box, T), c = compareNow(), lows = T.filter(mayGo).map(t => t.n.toLowerCase()), rest = (listNow()?.t ? c.fresh : []).filter(o => o.id && o.cp && (o.tg || []).some(t => lows.includes(t.toLowerCase()))), U = upgrades(P, ev, store.settings), R = e => ev.res.get(e.u), up = P.filter(e => U.has(e.u)).sort((a, b) => ['better', 'first', 'raid'].indexOf(U.get(a.u).kind) - ['better', 'first', 'raid'].indexOf(U.get(b.u).kind) || (U.get(b.u).v || 0) - (U.get(a.u).v || 0)), go = P.filter(e => !U.has(e.u) && R(e).v === 'move'), mid = P.filter(e => !U.has(e.u) && R(e).v !== 'move'), a = askFor(tag, T), bt = T.find(t => kindOf(t.n) === 'battle')?.n, B = safeBatches(go, store.box);
+    const why = e => { const u = U.get(e.u); if (u.kind === 'raid') return `One of your six best ${u.type[0].toUpperCase() + u.type.slice(1)} attackers for raids`; const as = u.u.path.length || u.u.mega ? ` as ${name(u.u.sid)}` : ''; return u.by ? `${u.u.where}${as}: <strong>${pc(+u.pc)}</strong>, yours has ${pc(+u.was)} (CP ${n0(u.by.e.cp)} ${esc(name(u.by.e.id))})` : `Your first for ${u.u.where}${as}: <strong>${pc(+u.pc)}</strong>`; };
+    const row = (e, t, k = '') => `<button class="sp" data-e="${e.u}">${orbOf(e)}<span class="t"><b>${nm(specId(e))}</b><small class="num">CP ${n0(e.cp)} · ${e.iv.join('/')}<br>${t}</small></span>${k}</button>`, K = { better: '<span class="tag g">Upgrade</span>', first: '<span class="tag b">New</span>', raid: '<span class="tag b">Raids</span>' };
+    const mv = up.length ? exactly(up, store.box, c, a ? '&' + a : '') : null;
+    el.innerHTML = `<div class="panel"><b style="font-size:22px">${up.length ? `${n0(up.length)} worth keeping` : P.length ? 'No upgrades in here' : 'Nobody to sort yet'}</b><p class="sm mut" style="margin:6px 0 ${rest.length || !P.length ? 12 : 0}px">${n0(P.length)} tagged ${esc(tag)} ${P.length === 1 ? 'is' : 'are'} appraised${rest.length ? `, ${n0(rest.length)} ${rest.length > 1 ? 'aren’t' : 'isn’t'} yet` : ''}.${up.length ? ' The percentages are the same as in your names.' : ''}</p>${rest.length || !P.length ? `<p style="margin-bottom:10px">Paste this into the game, open the first one’s appraisal and record all of them. “Scan giant” does up to 100.</p>${line(a || '#' + tag, rest.length || '')}<a class="btn pri block" href="#add-scan">Add the recording</a>` : ''}</div>
+    ${up.length ? `<div class="sec"><h2>Better than what you have</h2><span>${n0(up.length)}</span></div><div class="rows">${up.map(e => row(e, why(e), K[U.get(e.u).kind])).join('')}</div><div class="panel" style="margin-top:12px"><h3>Then change their tags</h3><p style="margin-bottom:12px">In the game: ${bt ? `give them ${esc(bt)}, and ` : ''}take ${esc(tag)} off. The ones they replace stay until these are powered up.</p>${mv?.s ? line(mv.s, mv.n) : ''}<button class="btn block" id="um">I changed these ${n0(up.length)}</button></div>` : ''}
+    ${go.length ? `<div class="sec"><h2>Can go</h2><span>${n0(go.length)}</span></div><div class="panel"><p class="sm mut" style="margin:0 0 10px">A copy you’re keeping is at least as good at everything. Tap one to see which.</p>${mons(go)}${B.batches.map(b => line(b.s + guardStr(store.settings), b.n)).join('')}<button class="btn block" id="ug" ${B.batches.length ? '' : 'disabled'}>I transferred these ${n0(go.length - B.twins.length)}</button></div>` : ''}
+    ${mid.length ? `<div class="sec"><h2>Your call</h2><span>${n0(mid.length)}</span></div><p class="pad sm mut" style="margin-bottom:8px">Nothing beats or replaces them clearly, or they’re special for another reason.</p><div class="rows">${mid.map(e => row(e, esc(R(e).v === 'look' ? R(e).why : role(e, R(e))))).join('')}</div>` : ''}`;
+    $$('[data-c]', el).forEach(b => b.onclick = () => copy(b.dataset.c, 'Copied. Paste it into the game’s search bar.')); $$('[data-e]', el).forEach(b => b.onclick = () => openEntry(store.box.find(e => e.u === b.dataset.e))); const on = (q, f) => { const b = $(q, el); if (b) b.onclick = f; };
+    on('#um', () => { for (const e of up) for (const t of (e.tg || []).filter(t => lows.includes(t.toLowerCase()))) setTag([e], t, false); const fight = up.filter(e => U.get(e.u).kind !== 'raid'); if (bt && fight.length) setTag(fight, bt, true); touch(); toast(`${n0(up.length)} updated`); draw(); });
+    on('#ug', () => { const l = go.filter(e => !B.twins.includes(e)); confirmSheet(`Take ${n0(l.length)} out of the app?`, 'Do this after you’ve transferred them in the game.', 'They’re gone', () => { letGo(l.map(e => e.u)); toast(`${n0(l.length)} taken out`); draw(); }); });
+  }; await draw();
 }

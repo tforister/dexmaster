@@ -1,5 +1,6 @@
 // Home: the person's own trainer screenshot becomes the top of the app, and its colours carry down the page.
 // The picture is cropped and stored on the phone only.
+import { progress } from '../account.js'; import { pile } from '../audit.js';
 import { DB, format, rotationsNow, load, lgKey, short, name, full } from '../db.js';
 import { $, $$, esc, art, orb, nm, sheet, toast, until, when, n0, confirmSheet, orbOf } from '../ui.js';
 import { store } from '../store.js';
@@ -65,7 +66,7 @@ export default {
 function waiting() { if (store.box.length) $('#td', root).innerHTML = `<div class="sec"><h2>Do this today</h2></div><div class="rows today wait0"></div>`; }
 async function today(here) {
   const [raids, events, plan] = await Promise.all([load('raids.json').catch(() => []), load('events.json').catch(() => []), store.box.length ? buildPlan(store.box, store.settings, 12).catch(() => []) : []]); if (!here()) return; const { cur, next } = rotationsNow(), res = store.box.length ? evalBox().res : null, el = $('#td', root);
-  const worth = e => { const r = res.get(e.u); return r.v === 'ready' || r.v === 'build' || r.raid; }, l = todayList({ listed: listed(), again: stale(), box: store.box, res, raids, events, cur, next, plan, settings: store.settings, party: id => partyFor(id), maxParty: (id, b) => maxParty(id, b, 3), useful: store.box.filter(e => !e.mv?.some(Boolean) && worth(e)).length });
+  const worth = e => { const r = res.get(e.u); return r.v === 'ready' || r.v === 'build' || r.raid; }, A = store.acct && !store.acct.fin && store.acct.v.length ? progress(store.acct) : null, l = todayList({ listed: listed(), again: stale(), round: A && [A.tags, A.rows.length], pile: pile(store.box, store.settings.tags).length, box: store.box, res, raids, events, cur, next, plan, settings: store.settings, party: id => partyFor(id), maxParty: (id, b) => maxParty(id, b, 3), useful: store.box.filter(e => !e.mv?.some(Boolean) && worth(e)).length });
   const draw = () => {
     const done = new Set(ticked(store.settings)), left = l.filter(x => !done.has(x.k)), all = l.length && !left.length; if (!l.length) { el.innerHTML = ''; return; }
     el.innerHTML = `<div class="sec"><h2>Do this today</h2><a class="lnk" href="#more-events">All events</a></div>${all ? '<div class="panel alld"><img src="icons/dex.webp" alt=""><div><h3>All done</h3><p>That’s today’s list. There’s a new one tomorrow.</p></div></div>' : ''}<div class="rows today">${[...left, ...l.filter(x => done.has(x.k))].map(x => { const e = x.u && store.box.find(b => b.u === x.u); return `<div class="td ${done.has(x.k) ? 'did' : ''}"><button class="tk" data-k="${esc(x.k)}" aria-pressed="${done.has(x.k)}" aria-label="Done: ${esc(x.t)}"><svg viewBox="0 0 24 24"><path d="M5 12.500l4.500 4.500L19 7.500"/></svg></button><button class="tg" data-g="${esc(x.k)}"><span class="t"><b>${esc(x.t)}</b><small>${esc(x.d)}</small></span>${e ? orbOf(e) : x.id ? orb(x.id) : ''}</button></div>`; }).join('')}</div>`;

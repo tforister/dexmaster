@@ -3,11 +3,11 @@
 import { store } from './store.js';
 import { sp, isElite } from './db.js';
 
-import { storage, safeBatches, allowed, tagGuard, plainTag, role, BATTLE } from './boxlogic.js';
+import { storage, allowed, tagGuard, plainTag, role, BATTLE, renameTags } from './boxlogic.js';
 import { unpack, pack, compare, undouble } from './roster.js';
 import { plan, could } from './plan.js';
 
-export const listNow = () => { const l = store.list; if (!l) return null; if (listNow.of !== l) { listNow.of = l; listNow.v = { ...l, items: unpack(l.m) }; if (l.total && l.m.length > l.total && !l.u) { const r = undouble(listNow.v.items, l.total, store.box); store.list = listNow.of = { ...l, u: 1, n: r.items.length, m: pack(r.items) }; listNow.v = { ...store.list, items: r.items }; store.save('list'); } /* saved by 6.7 or earlier, with rows counted twice */ } return listNow.v; };
+export const listNow = () => { const l = store.list; if (!l) return null; if (listNow.of !== l) { listNow.of = l; listNow.v = { ...l, items: unpack(l.m, l.t) }; if (l.total && l.m.length > l.total && !l.u) { const r = undouble(listNow.v.items, l.total, store.box); store.list = listNow.of = { ...l, u: 1, n: r.items.length, m: pack(r.items, l.t) }; listNow.v = { ...store.list, items: r.items }; store.save('list'); } /* saved by 6.7 or earlier, with rows counted twice */ } return listNow.v; };
 const stamp = () => store.box.length + '|' + (store.rev || 0) + '|' + store.box.reduce((n, e) => (n * 31 + e.cp + (e.sh || 0) + (e.sy || 0) * 3) | 0, 7);
 /* Lists read before 6.7 lost some of the league marks in names without a word, so nobody is let go on the strength of one. */
 export const LIST = 2, stale = () => !!store.list && !(store.list.r >= LIST), listed = () => stale() ? 0 : store.list?.s || 0; // listed: how many can go that were only seen in the list
@@ -26,7 +26,11 @@ export async function planSoon(evalSoon) {
   try { return await coming; } finally { coming = null; }
 }
 /* still: nothing changed that the plan depends on, so what was worked out stays valid. */
-export function saveItems(items, total = listNow().total, still = false) { const v = listNow(); store.list = { ...store.list, total, n: items.length, m: pack(items) }; store.save('list'); if (still) { Object.assign(v, { items, total, n: items.length }); listNow.of = store.list; listNow.v = v; } }
+export function saveItems(items, total = listNow().total, still = false) { const v = listNow(); store.list = { ...store.list, total, n: items.length, m: pack(items, store.list.t) }; store.save('list'); if (still) { Object.assign(v, { items, total, n: items.length }); listNow.of = store.list; listNow.v = v; } }
+/* A tag put on or taken off in the game, noted here too. xs: entries and ones that are only in the list. */
+export function setTag(xs, t, on) { const l = listNow(), mine = new Set(xs), flip = x => { const r = (x.tg || []).filter(y => y.toLowerCase() !== t.toLowerCase()); if (on) r.push(t); if (r.length) x.tg = r; else delete x.tg; if (x.tm) x.tm = x.tm.filter(y => y.toLowerCase() !== t.toLowerCase()); }; for (const x of xs) flip(x); if (l) { for (const [o, e] of compareNow()?.same || []) if (mine.has(e) && (o.tg || o.tm || o.free)) flip(o); if (on && l.t && !l.t.includes(t)) store.list.t = l.t = [...l.t, t]; saveItems(l.items, l.total, true); } }
+/* The same tags under a new name, everywhere they're kept. */
+export function rename(map) { store.settings.tags = renameTags(map, store.settings.tags, store.box); const to = new Map(Object.entries(map).map(([a, b]) => [a.toLowerCase(), b])), l = store.list; for (const k of ['t', 'd']) if (l?.[k]) store.list = { ...store.list, [k]: l[k].map(t => to.get(t.toLowerCase()) || t) }; if (to.has((store.settings.newTag || '').toLowerCase())) store.settings.newTag = to.get(store.settings.newTag.toLowerCase()); store.save('settings', 'box', 'list'); }
 /* Let go in the game: they leave the list too. Nobody else was waiting for them. */
 export function dropFromList(items) { const l = listNow(), s = new Set(items), left = l.items.filter(o => !s.has(o)), c = compareNow(), ok = planReady(); saveItems(left, l.total ? l.total - (l.items.length - left.length) : null, true); c.fresh = c.fresh.filter(o => !s.has(o)); if (ok) { items.forEach(o => ok.delete(o)); store.list.s = spares(ok).spare.length; store.save('list'); } }
 /* Transferred: out of the box (by u) and out of the list, where they'd otherwise come back as unknown. items: some that were only in the list. */
@@ -77,6 +81,11 @@ export function goSearch(l, P, box, c, settings = {}, parts = 1, late = 0) {
   const tg = tagGuard(settings), guard = `${SAFE}${tg}${late > 0 ? `&!age0${late > 1 ? '-' + (late - 1) : ''}` : ''}`, one = (S, g, own) => { const who = S.flatMap(x => x.who); return { n: who.length, s: write(S, g), us: who.filter(x => set.has(x)), items: who.filter(x => !set.has(x)), own }; };
   const exact = S => S.map(x => ({ ...x, s: [`!${x.d},${[...new Set(x.who.map(e => 'cp' + e.cp))].join(',')}`, ...[...new Set(x.who.map(e => e.cp))].flatMap(cp => { const g = x.who.filter(e => e.cp === cp); return g.every(e => e.hp) ? [`!${x.d},!cp${cp},${[...new Set(g.map(e => 'hp' + e.hp))].join(',')}`] : []; })] }));
   return { all: [...lists.map(g => one(g.l, guard, null)), ...(b.S.length ? [one(exact(b.S), tagGuard(settings, set1.some(x => x.sh === 1) ? (settings.tags || []).filter(t => role(t.n) === 'shadow' && plainTag(t.n)).map(t => t.n) : []), 'own')] : []), ...(d.S.length ? [one(exact(d.S), '', 'war')] : [])], twins: [...a.twins, ...b.twins, ...d.twins], lost, tagged, tag: P.filter(o => o.tag).length };
+}
+/* One search for exactly these and nobody else: entries, and ones that are only in the list. more: anything to add, such as “&!#BIG”. twins can't be told apart from someone else by species and CP. */
+export function exactly(xs, box, c, more = '') {
+  const set = new Set(xs), stay = new Map(), blind = new Set(), note = (o, hp) => { if (!o.cp) return; if (!o.id || o.hazy) { blind.add(o.cp); return; } const k = dexOf(o) + '|' + o.cp, s = stay.get(k) || stay.set(k, { hp: new Set(), any: false }).get(k); hp ? s.hp.add(hp) : s.any = true; };
+  for (const e of box) if (!set.has(e)) note(e, e.hp); for (const o of [...(c?.odd || []), ...(c?.fresh || [])]) if (!set.has(o)) note(o); const r = conditions(xs.filter(x => x.id && x.cp), stay, blind); return { s: r.S.length ? write(r.S, more) : '', n: r.S.reduce((n, x) => n + x.who.length, 0), twins: r.twins };
 }
 /* What a recording of the search's result shows, compared with who was meant to be in it. ok: entries and items that were seen and may go,
    bad: [what the recording shows, why it should stay, who it was taken for]. */

@@ -265,3 +265,6 @@ a.sp,a.sp:visited{color:inherit;text-decoration:none}
 .mt{margin-top:14px}.fold{padding:4px 15px 12px}.fold>summary{font:italic 800 22px/1.2 var(--disp);color:var(--ink);min-height:48px}
 @media (prefers-reduced-motion:reduce){.boot-mark{animation:none}}
 .tgr{display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--line)}.tgr .grow{font-weight:600;min-width:0;overflow-wrap:anywhere}.tgr .grow i{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:8px}.sg{display:flex;flex:none;border:1px solid var(--line);border-radius:10px;padding:3px}.sg button{min-height:38px;padding:0 12px;border-radius:7px;font-weight:600;font-size:14px;color:var(--mut)}.sg button[aria-pressed=true]{background:var(--lg);color:var(--lgi)}.sg button[data-go="1"][aria-pressed=true]{background:var(--ink);color:var(--bg)}.tgr .tx{border:0;background:none}
+/* tag audit */
+.au{padding-bottom:14px}.au .sp{width:100%}.au>.ch,.au>.row{margin-left:14px;margin-right:14px}.tgl{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}.tgl .tag{font-size:12px;padding:2px 7px;font-weight:600}.ch{font-size:15px;margin-top:8px;line-height:1.4}.ch .tag{margin-right:4px}
+.kv .good{color:var(--good)}.kv .warn{color:var(--warn)}

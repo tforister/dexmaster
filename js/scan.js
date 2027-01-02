@@ -259,7 +259,7 @@ export async function readCandy(src, st, k) {
 /* ---------- tags: coloured pills under the HP, matched against the tags the trainer has ---------- */
 const tagKey = t => t.toLowerCase().replace(/[^a-z0-9*&]/g, '');
 export function matchTag(text, known) {
-  const t = tagKey(text); if (!t) return null; let best = null; for (const n of known) { const k = tagKey(n); if (k.length < 4 || /^\d+$/.test(k)) { if (k === t || (k.endsWith('*') && t.replace(/[^0-9]/g, '') === k.slice(0, -1) && !known.some(o => tagKey(o) === k.slice(0, -1)))) return n; continue; } const s = like(t.replace(/0/g, 'o').replace(/1/g, 'l'), k.replace(/0/g, 'o').replace(/1/g, 'l')); if (s >= .6 && (!best || s > best.s)) best = { n, s }; } return best?.n || null;
+  const t = tagKey(text); if (!t) return null; let best = null; for (const n of known) { const k = tagKey(n); if (k.length < 4 || /^\d+$/.test(k)) { if (k === t || (k.endsWith('*') && t.replace(/[^0-9]/g, '') === k.slice(0, -1) && !known.some(o => tagKey(o) === k.slice(0, -1)))) return n; continue; } if (/\d/.test(k) && k.replace(/\D/g, '') !== t.replace(/\D/g, '')) continue; /* IV96 is one blurred stroke from IV98 */ const s = like(t.replace(/0/g, 'o').replace(/1/g, 'l'), k.replace(/0/g, 'o').replace(/1/g, 'l')); if (s >= .6 && (!best || s > best.s)) best = { n, s }; } return best?.n || null;
 }
 export async function readTags(src, hpY, known) {
   if (!known?.length) return []; const E = await engine(), W = src.width, g = src.getContext('2d', { willReadFrequently: true }), out = new Set();
