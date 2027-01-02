@@ -135,6 +135,12 @@ export const teamOwn = (box, ids, fmt, maxLv) => { const m = ids.map(i => own(bo
    called 96 does it to Pokédex number 96. So tags like that need another name, and RENAME suggests one. role says what a tag stands for, under either name. */
 const ROLE = { shiny: /^(shiny|sparkling)$/i, shadow: /^(shadow|shade)$/i, costume: /^(costume|getup)$/i, background: /^(background|backdrop)$/i, xxl: /^(xxl|big)$/i, 96: /^(iv ?)?96 ?%?$/i, 98: /^(iv ?)?98 ?%?$/i, tm: /^charged? ?tm$/i };
 export const role = n => Object.keys(ROLE).find(k => ROLE[k].test(String(n).trim())) || null;
+/* One choice per tag, and it starts out safe: everyone wearing it stays, unless it's a pile to sort out (later, sort, transfer…) or the trainer said it may go (`go`).
+   Tags whose meaning the app knows (autoTag: shiny, Shadow, costume, sizes, battles, Max) follow the keep rules by themselves and have no switch. */
+export const BATTLE = /battle|pvp|gbl|great|ultra(?! ?beast)|master|little|league/i, autoTag = n => (!!role(n) && role(n) !== 'tm') || BATTLE.test(n) || /^(d&g|dynamax|gigantamax|lucky)$/i.test(n.trim());
+export const mayGo = t => !autoTag(t.n) && role(t.n) !== 'tm' && !!(t.go ?? /\b(later|sort|transfer|trash|delete|dupes?)\b/i.test(t.n)), protects = t => !autoTag(t.n) && !mayGo(t);
+/* A small letter next to a big one is easily read twice: IV98 became “IvV98”. */
+export const tagName = n => n.trim().replace(/^[il1|][vy]{1,2} ?(9[68])$/i, 'IV$1');
 export const RENAME = { shiny: 'Sparkling', shadow: 'Shade', costume: 'Getup', background: 'Backdrop', xxl: 'BIG', 96: 'IV96', 98: 'IV98' };
 const WORDS = new Set('shiny,shadow,purified,lucky,legendary,mythical,ultrabeasts,costume,background,specialbackground,locationbackground,favorite,xxl,xl,xs,xxs,dynamax,gigantamax,hatched,traded,evolve,evolvenew,tradeevolve,megaevolve,mega0,mega1,mega2,mega3,defender,raid,remoteraid,megaraid,exraid,rocket,gbl,research,party,candyxl,item,fusion,eggsonly,male,female,genderunknown,buddy,count,normal,fire,water,grass,electric,ice,fighting,poison,ground,flying,psychic,bug,rock,ghost,dragon,dark,steel,fairy,kanto,johto,hoenn,sinnoh,unova,kalos,alola,galar,hisui,paldea'.split(','));
 export const clashes = tags => (tags || []).filter(t => WORDS.has(t.n.trim().toLowerCase()) || (/^\d{1,4}$/.test(t.n.trim()) && DB.byDex.has(+t.n)));
@@ -142,10 +148,10 @@ export const clashes = tags => (tags || []).filter(t => WORDS.has(t.n.trim().toL
 export function renameTags(map, tags, box) { const to = new Map(Object.entries(map).map(([a, b]) => [a.toLowerCase(), b])); for (const t of tags) t.n = to.get(t.n.toLowerCase()) || t.n; for (const e of box) if (e.tg?.some(t => to.has(t.toLowerCase()))) e.tg = [...new Set(e.tg.map(t => to.get(t.toLowerCase()) || t))]; return tags.filter((t, i) => tags.findIndex(x => x.n.toLowerCase() === t.n.toLowerCase()) === i); }
 
 /* ---------- in-game search strings ---------- */
-/* The trainer tags everyone who stays, so a transfer search only ever shows Pokémon without a tag, or with one that says “sort this out later”.
-   That way tags the app has never heard of protect too. settings.goTags: the tags that may go, once the trainer has chosen. */
-export const plainTag = n => /^[\p{L}\p{N} ]+$/u.test(n), allowed = s => (s?.tags || []).filter(t => s.goTags ? s.goTags.includes(t.n) : !t.keep && /later|sort|transfer|trash|delete/i.test(t.n)).map(t => t.n).filter(plainTag);
-export const tagGuard = s => { const ok = allowed(s); return `&${['!#', ...ok.map(n => '#' + n)].join(',')}${ok.length ? (s?.tags || []).filter(t => t.keep && plainTag(t.n) && !ok.includes(t.n)).map(t => `&!#${t.n}`).join('') : ''}`; };
+/* The trainer tags everyone who stays, so a transfer search only ever shows Pokémon without a tag, or with one that may go, such as “Sort later”.
+   That way tags the app has never heard of protect too. extra: tags of the ones this search is for. */
+export const plainTag = n => /^[\p{L}\p{N} ]+$/u.test(n), allowed = s => (s?.tags || []).filter(mayGo).map(t => t.n).filter(plainTag);
+export const tagGuard = (s, extra = []) => { const ok = [...new Set([...allowed(s), ...extra])]; return `&${['!#', ...ok.map(n => '#' + n)].join(',')}${ok.length ? (s?.tags || []).filter(t => plainTag(t.n) && !ok.includes(t.n)).map(t => `&!#${t.n}`).join('') : ''}`; };
 export const oneStr = e => `${sp(e.id).dex}&cp${e.cp}&hp${e.hp}`;
 const str = l => { const u = f => [...new Set(l.map(f))].join(','); return `${u(e => sp(e.id).dex)}&${u(e => 'cp' + e.cp)}&${u(e => 'hp' + e.hp)}`; };
 /* "1,2&cp10,cp20" matches any mix of those numbers, so a big string can also catch a Pokémon you want to
