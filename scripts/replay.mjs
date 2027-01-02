@@ -1,0 +1,41 @@
+// The fixed test: reads real recordings with the app's own readers, in a real browser, and compares every Pokémon with a checked answer.
+//   TAPES=/folder npm run replay              all of them
+//   TAPES=/folder npm run replay -- list-1    only those whose name starts like this
+//   … -- --learn                              writes down what it reads now as the answer. Only after looking at every difference.
+// The recordings and the answers show somebody's collection, so they never go into this repo. What does is tests/replay.json: which version of the readers passed, and how many
+// Pokémon that were. npm test compares it with the files, so a reader that was changed without this test can't be published.
+// A tape is name.mp4 (H.264, Chrome on Linux can't open HEVC) with name.json. What kind it is comes from its name: list-…, tags-… or scan-….
+import fs from 'node:fs'; import path from 'node:path'; import http from 'node:http'; import { createHash } from 'node:crypto'; import { fileURLToPath } from 'node:url';
+const ROOT = fileURLToPath(new URL('..', import.meta.url)), STAMP = path.join(ROOT, 'tests/replay.json');
+export const READERS = ['js/list.js', 'js/scan.js', 'js/cp.js', 'js/roster.js', 'js/gesture.js'];
+export const readersHash = () => { const h = createHash('sha256'); for (const f of READERS) h.update(f + '\0').update(fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/\r\n/g, '\n')); return h.digest('hex').slice(0, 16); };
+const KIND = { list: ['id', 'cp', 'hazy', 'sy', 'lk', 'sh', 'mx', 'bb', 'bg', 'co', 'tag', 'fus', 'mark'], scan: ['id', 'cp', 'hp', 'iv', 'sh', 'sy', 'lk', 'bb', 'mx', 'xm', 'mv', 'cd', 'kg', 'mk', 'exact'] };
+/* These two decide who somebody is. Anything else that differs is listed, but the picture of a tiny hat may change its mind. */
+const HARD = new Set(['id', 'cp', 'hp', 'iv', 'sh', 'sy', 'lk', 'missing', 'extra']);
+const flat = v => v === undefined || v === null || v === 0 || v === false || v === '' ? '' : Array.isArray(v) ? v.map(x => x ?? '').join('/') : typeof v === 'object' ? JSON.stringify(v) : v === true ? '1' : String(v);
+export const slim = (o, kind) => Object.fromEntries(KIND[kind].map(k => [k, flat(o[k])]).filter(([, v]) => v !== ''));
+/* Two readings next to each other. A list keeps its order, so the longest common run of CPs lines them up; what's left over in between is missing or extra. Gives [[what, index, was, now]…]. */
+export function diff(was, now, kind) {
+  const key = o => kind === 'list' ? o.cp || '?' : `${o.cp}|${o.hp}|${o.iv}`, n = was.length, m = now.length, W = Math.max(80, Math.abs(n - m) + 80), L = Array.from({ length: n + 1 }, () => new Map()), at = (i, j) => L[i]?.get(j) ?? 0;
+  for (let i = n - 1; i >= 0; i--) for (let j = Math.min(m - 1, i + W); j >= Math.max(0, i - W); j--) L[i].set(j, key(was[i]) === key(now[j]) ? at(i + 1, j + 1) + 1 + (was[i].id === now[j].id ? .01 : 0) : Math.max(at(i + 1, j), at(i, j + 1)));
+  const out = []; let i = 0, j = 0; while (i < n || j < m) { if (i < n && j < m && key(was[i]) === key(now[j]) && at(i, j) > Math.max(at(i + 1, j), at(i, j + 1)) - .005) { for (const k of KIND[kind]) if ((was[i][k] || '') !== (now[j][k] || '')) out.push([k, i, was[i], now[j]]); i++; j++; } else if (i < n && (j >= m || at(i + 1, j) >= at(i, j + 1))) out.push(['missing', i, was[i++], null]); else out.push(['extra', i, null, now[j++]]); }
+  return out;
+}
+/* ---------- the run ---------- */
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.wasm': 'application/wasm', '.webmanifest': 'application/manifest+json' };
+const serve = () => new Promise(ok => { const s = http.createServer((q, r) => { const f = path.join(ROOT, decodeURIComponent(new URL(q.url, 'http://x').pathname)), g = f.endsWith(path.sep) ? f + 'index.html' : f; if (!g.startsWith(ROOT) || !fs.existsSync(g)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'Content-Type': TYPES[path.extname(g)] || 'application/octet-stream' }); fs.createReadStream(g).pipe(r); }).listen(0, '127.0.0.1', () => ok(s)); });
+async function main() {
+  const DIR = process.env.TAPES || path.join(ROOT, '../dexmaster-tapes'), args = process.argv.slice(2), learn = args.includes('--learn'), only = args.filter(a => a[0] !== '-'), list = fs.existsSync(DIR) ? fs.readdirSync(DIR).filter(f => /^(list|tags|scan)-.*\.mp4$/.test(f) && !/\.tmp\./.test(f)).map(f => f.slice(0, -4)).filter(f => !only.length || only.some(o => f.startsWith(o))).sort() : []; if (!list.length) { console.error(`No recordings in ${DIR}. They aren't in this repo on purpose.`); process.exit(2); }
+  const { chromium } = await import(process.env.PLAYWRIGHT || 'playwright-core'), web = await serve(), b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox', '--no-proxy-server'] }); let hard = 0, soft = 0, total = 0, fresh = 0; const T0 = Date.now(), before = readersHash();
+  const one = async name => {
+    const p = await b.newPage(), errs = [], lines = []; p.on('pageerror', e => errs.push(e.message)); const kind = name.startsWith('scan') ? 'scan' : 'list', file = path.join(DIR, name + '.json'), T = Date.now();
+    await p.goto(`http://127.0.0.1:${web.address().port}/#add`); await p.waitForSelector('.seg', { timeout: 60000 }); await p.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<input type=file id=zz>')); await p.setInputFiles('#zz', path.join(DIR, name + '.mp4'));
+    const raw = await p.evaluate(async ([kind, many]) => { const f = document.querySelector('#zz').files[0]; if (kind === 'list') { const L = await import('./js/list.js'), r = await L.readList(f, { many }); return { items: r.items.map(o => ({ ...o, mark: o.nm ? [o.nm.pct, o.nm.rank?.l, o.nm.rank?.n] : null })), total: r.total, gaps: r.gaps.length, foot: r.foot ? 1 : 0 }; } const S = await import('./js/scan.js'), M = new Map(); await S.readVideo(f, { tags: [], stopped: () => false, ondust: () => { }, oncandy: () => { }, onprogress: () => { }, onfound: (r, id) => M.set(id, r), ondrop: id => M.delete(id) }); return { items: [...M.values()].map(r => ({ ...r, id: r.cand?.[0]?.id })) }; }, [kind, name.startsWith('tags')]);
+    await p.close(); const now = { items: raw.items.map(o => slim(o, kind)), total: raw.total ?? null, gaps: raw.gaps ?? null, foot: raw.foot ?? null }, was = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null; total += now.items.length; let H = 0, S = 0;
+    if (was) { for (const [k, , a, c] of diff(was.items, now.items, kind)) { HARD.has(k) ? H++ : S++; lines.push(`   ${HARD.has(k) ? '✗' : '·'} ${k}: ${a ? `${a.id} ${a.cp}${a[k] !== undefined && a[k] !== a.id && a[k] !== a.cp ? ` (${a[k]})` : ''}` : '–'} → ${c ? `${c.id} ${c.cp}${c[k] !== undefined && c[k] !== c.id && c[k] !== c.cp ? ` (${c[k]})` : ''}` : '–'}`); } for (const k of ['total', 'gaps', 'foot']) if ((was[k] ?? null) !== now[k]) { H++; lines.push(`   ✗ ${k}: ${was[k]} → ${now[k]}`); } }
+    if (errs.length) { H += errs.length; lines.push(...errs.map(e => '   ✗ ' + e)); } hard += H; soft += S; if (!was) fresh++; if (learn || !was) fs.writeFileSync(file, JSON.stringify(now)); console.log(`${H ? '✗' : '✓'} ${name}: ${now.items.length} read in ${Math.round((Date.now() - T) / 1000)} s, ${was ? `${H} wrong, ${S} small differences` : 'no answer yet, so this is it now'}${learn && was ? ', written down' : ''}`); if (lines.length) console.log(lines.slice(0, 60).join('\n'));
+  };
+  const queue = [...list], width = Math.max(1, +process.env.JOBS || 2); await Promise.all(Array.from({ length: width }, async () => { while (queue.length) { const n = queue.shift(); try { await one(n); } catch (e) { hard++; console.log(`✗ ${n}: ${e.message}`); } } })); await b.close(); web.close();
+  console.log(`${total} Pokémon in ${list.length} recordings: ${hard} wrong, ${soft} small differences, ${Math.round((Date.now() - T0) / 1000)} s`); if (!hard && !only.length && !fresh && before === readersHash()) { fs.writeFileSync(STAMP, JSON.stringify({ readers: before, recordings: list.length, pokemon: total, wrong: 0, small: learn ? 0 : soft }) + '\n'); console.log('tests/replay.json is up to date.'); } process.exit(hard && !learn ? 1 : 0);
+}
+if (process.argv[1] === fileURLToPath(import.meta.url)) await main();

@@ -1,6 +1,11 @@
 // What's new, shown once after an update. Newest first. go: the screen that has it.
-export const VERSION = '6.9';
+export const VERSION = '6.10';
 export const NEWS = [
+  { v: '6.10', items: [
+    ['Report a problem', 'One file that shows what the app knew when something was off. It’s on every suggestion, every Pokémon’s page and after each recording. Send it in your chat with Claude. Nothing leaves your phone by itself.', '#more', 'Tools'],
+    ['See what the app saw', 'From your next recording on, each Pokémon has its own little picture from it, right next to what the app made of it. A mix-up shows at a glance.', '#box-audit', 'Box, Tag audit'],
+    ['Who is it?', 'If the app took one Pokémon for another, tell it who it really is. Its tags stay.', '#add-list', 'Add, Whole list']
+  ] },
   { v: '6.9', items: [
     ['Match your account, tag by tag', 'Record each tag once, then the ones without a tag. The app checks every number against your Tags tab, and afterward it knows everyone you own and who has which tag.', '#add-list', 'Add, Whole list'],
     ['Tag audit', 'Searches that find everyone whose tag doesn’t fit, then Pokémon by Pokémon what the app would add or take off, and why.', '#box-audit', 'Box, Tag audit'],

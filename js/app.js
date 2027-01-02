@@ -1,6 +1,7 @@
 import { init, DB, load, rotationsNow } from './db.js';
 import { $, $$, esc, closeAll, toast, sheet } from './ui.js';
 import { VERSION, NEWS } from './news.js';
+import { caught } from './report.js';
 import { store } from './store.js'; import { tagName } from './boxlogic.js'; import { rename } from './storage.js'; import { watch } from './backup.js'; import { evalSoon } from './views/box.js';
 import home from './views/home.js'; import battle from './views/battle.js'; import meta from './views/meta.js'; import add from './views/add.js'; import box from './views/box.js'; import ask from './views/ask.js'; import more from './views/more.js'; import raids from './views/raids.js';
 const V = { home, battle, meta, raids, add, ask, box, more };
@@ -13,7 +14,8 @@ function route() {
   cur?.leave?.(); cur = V[k]; document.documentElement.removeAttribute('data-lg'); view.innerHTML = ''; scrollTo(0, 0);
   Promise.resolve(cur.show(view, rest.join('-'))).then(() => $('meta[name=theme-color]').content = getComputedStyle(document.documentElement).getPropertyValue('--lg').trim()).catch(fail);
 }
-function fail(e) { console.error(e); view.innerHTML = `<div class="empty" style="padding-top:26vh"><h3>This screen didn’t load</h3><p>${esc(e.message || e)}</p><button class="btn pri" onclick="location.reload()">Try again</button></div>`; }
+addEventListener('error', e => { if (e.message && !/ResizeObserver/.test(e.message)) caught(e.error || e.message); }); addEventListener('unhandledrejection', e => { if (e.reason?.name !== 'AbortError') caught(e.reason); }); // kept for a report, on this phone only
+function fail(e) { console.error(e); caught(e); view.innerHTML = `<div class="empty" style="padding-top:26vh"><h3>This screen didn’t load</h3><p>${esc(e.message || e)}</p><button class="btn pri" onclick="location.reload()">Try again</button><button class="btn" id="rp" style="margin-top:10px">Report it</button></div>`; $('#rp', view).onclick = () => import('./views/report.js').then(m => m.reportSheet({ kind: 'crash' })); }
 /* Tags read wrong from a screenshot, and a switch from 6.7 that meant the opposite of what it looked like. */
 function tidyTags() { const T = store.settings.tags, map = Object.fromEntries(T.filter(t => tagName(t.n) !== t.n).map(t => [t.n, tagName(t.n)])); if (!Object.keys(map).length && !store.settings.goTags) return; delete store.settings.goTags; rename(map); }
 watch(); store.onfull = () => toast('This browser is out of storage. Save a backup from Tools.');

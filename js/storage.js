@@ -28,6 +28,8 @@ export async function planSoon(evalSoon) {
   coming = (async () => { for (let go = 0; go < 4; go++) { const ev = await evalSoon(), l = listNow(), k = stamp(), c = compareNow(); if (!c) return null; const g = plan(c.fresh.filter(o => !o.iv), store.box, ev, store.settings); let r = { done: false }, t = performance.now(); while (!r.done) { r = g.next(); if (!r.done && performance.now() - t > 9) { await breathe(); if (listNow() !== l || stamp() !== k) break; t = performance.now(); } } if (r.done) { done = { of: l, k, v: r.value }; const n = spares(r.value).spare.length; if (store.list.s !== n) { store.list.s = n; store.save('list'); } /* Home shows it without working it all out again */ return r.value; } } return null; })();
   try { return await coming; } finally { coming = null; }
 }
+/* The keys of what was seen (js/seen.js) of everyone who's still in the list or in the round through the tags. */
+export const keysNow = () => [...(store.list?.m || []), ...(store.acct?.v || []).flatMap(v => v.l)].map(t => t.split('|')[8]).filter(Boolean);
 /* still: nothing changed that the plan depends on, so what was worked out stays valid. */
 export function saveItems(items, total = listNow().total, still = false) { const v = listNow(); store.list = { ...store.list, total, n: items.length, m: pack(items, store.list.t) }; store.save('list'); if (still) { Object.assign(v, { items, total, n: items.length }); listNow.of = store.list; listNow.v = v; } }
 /* A tag put on or taken off in the game, noted here too. xs: entries and ones that are only in the list. */
