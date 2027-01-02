@@ -22,13 +22,15 @@ const most = l => { const m = new Map(); for (const x of l) m.set(x, (m.get(x) |
 /* Which tag was open? texts: what stood above the Pokémon, n: how many were seen, counts: { tag: how many the tab says }.
    The name decides, then the number in the header, then how many there were, if only one tag has that many. */
 export function whichTag(texts, n, counts, known, seen = new Set(), guess = true) { // guess: may the number alone decide?
-  const names = [...new Set([...Object.keys(counts), ...known])], hits = [], nums = []; let free = 0, all = null;
+  const names = [...new Set([...Object.keys(counts), ...known])], hits = [], nums = []; let free = 0, weak = 0, all = null;
   for (const raw of texts) {
     const t = raw.trim(), whole = /(\d{2,5})\s*\/\s*(\d{3,5})/.exec(t); if (whole && +whole[1] <= +whole[2]) { all = +whole[1]; continue; } const m = /\((\d{1,4})\)/.exec(t); if (m) { nums.push(+m[1]); continue; }
+    /* “!#” is too little for the text reader, which makes “wu” or nothing of it. In a round through the tags nobody searches for anything else that short. */
+    const bar = t[0] === '⌕'; if (bar && !t.includes('#') && t.length > 1 && t.replace(/[^\p{L}\p{N}*]/gu, '').length < 4 && !/\d/.test(t) && !tagIn(t, names)) { weak++; continue; }
     const at = t.indexOf('#'); if (at >= 0) { const rest = t.slice(at + 1).trim(); if (!rest || /^[&,]/.test(rest)) free++; else { const g = tagIn(rest.split(/[&,]/)[0], names); if (g) hits.push(g, g); } continue; }
     if (/^(tags?|pok.mon|eggs?|search|show evolution.*|\d+\s*\/\s*\d+)$/i.test(t)) continue; const g = tagIn(t, names); if (g) hits.push(g); else if (/^\d{1,4}$/.test(t)) nums.push(+t);
   }
-  const g = most(hits), of = most(nums); if (free && free >= hits.length / 2) return { g: '', of, how: 'name' }; if (g) return { g, of: of ?? counts[g] ?? null, how: 'name' };
+  const g = most(hits), of = most(nums); if (free && free >= hits.length / 2) return { g: '', of, how: 'name' }; if (g) return { g, of: of ?? counts[g] ?? null, how: 'name' }; if (weak > 1 && of !== null && !Object.values(counts).includes(of)) return { g: '', of, how: 'name' };
   if (!guess) return { g: all && n > 60 ? '*' : null, of: all && n > 60 ? all : of, how: null }; const fits = v => Object.keys(counts).filter(k => counts[k] === v && !seen.has(k)), a = of === null ? [] : fits(of), b = n > 1 ? fits(n) : []; if (a.length === 1) return { g: a[0], of, how: 'count' }; if (of === null && b.length === 1) return { g: b[0], of: n, how: 'count' };
   if (all && n > 60) return { g: '*', of: all, how: 'name' }; return { g: null, of, how: null };
 }
@@ -82,6 +84,14 @@ export function progress(acct) {
   const names = [...new Set([...Object.keys(acct.c), ...acct.v.map(v => v.g).filter(g => g && g !== '*')])], rows = names.map(n => { const v = seenIn(acct, n), of = acct.c[n] ?? v?.of ?? null, got = v?.l.length || 0; return { n, of, got, ok: of === 0 || (!!v && (of === null ? true : Math.abs(got - of) <= (of > 60 ? Math.round(of * .01) : 0))), far: of !== null && got > of }; }), f = seenIn(acct, ''), all = seenIn(acct, '*');
   const ask = acct.v.filter(v => v.g === null), u = unite(acct.v.map(v => ({ g: v.g, items: unpack(v.l) })), acct.total), n = u.items.length, tags = rows.filter(r => r.ok).length, free = { got: f?.l.length || 0, of: f?.of ?? null, ok: !!f && (f.of === null || f.l.length >= f.of - Math.round(f.of * .01)) };
   return { rows, free, all: all ? { got: all.l.length, of: all.of } : null, tags, n, total: acct.total, items: u.items, lost: u.lost, blur: u.blur, ask, done: (free.ok || (!!all && all.l.length >= (all.of || 1e9) * .99)) && rows.length > 0 && (acct.total ? n >= acct.total * (rows.every(r => r.ok) && !ask.length ? .985 : .995) : rows.every(r => r.ok) && !ask.length), left: rows.filter(r => !r.ok) }; // a few look-alikes are counted as one, hence not quite all
+}
+/* What's left over. When every tag has been seen and one recording nobody could name holds just as many as are still missing, with hardly anyone who's in a tag, those are the ones without a tag.
+   The same recording added twice counts once. Returns whether anything changed. */
+export function guessRest(acct) {
+  const ks = v => new Set(unpack(v.l).filter(sure).map(kin)), same = (a, b) => { let n = 0; for (const k of a) if (b.has(k)) n++; return n; }; let changed = false;
+  const open = () => acct.v.filter(v => v.g === null), drop = v => { acct.v.splice(acct.v.indexOf(v), 1); changed = true; };
+  if (!seenIn(acct, '') && acct.total && open().length) { const T = acct.v.filter(v => v.g && v.g !== '*'), n = unite(T.map(v => ({ g: v.g, items: unpack(v.l) })), null).items.length, tagged = new Set(T.flatMap(v => [...ks(v)])); for (const v of open()) { const mine = ks(v), ok = Math.abs(n + v.l.length - acct.total) <= Math.max(2, acct.total * .015); if (v.l.length && ok && same(mine, tagged) <= mine.size * .3 && (v.of === null || Math.abs(v.of - v.l.length) <= Math.max(1, v.of * .01))) { v.g = ''; v.how = 'rest'; changed = true; break; } } }
+  for (const v of open()) { const mine = ks(v); if (mine.size > 1 && acct.v.some(w => w !== v && (w.g !== null || acct.v.indexOf(w) < acct.v.indexOf(v)) && w.g !== '*' && Math.abs(w.l.length - v.l.length) <= Math.max(1, v.l.length * .03) && same(mine, ks(w)) >= mine.size * .97)) drop(v); } return changed;
 }
 /* Everyone seen, as the storage list keeps them. full: each tag and the ones without a tag were seen from end to end, so that's everybody, even if two look-alikes were counted as one.
    d: the tags that were seen in full, gone: the ones the game doesn't have anymore. A handful too many is a misread CP, never a new Pokémon, so the ones that stand in no tag for sure go last. */
